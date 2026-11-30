@@ -25,7 +25,7 @@ demand.
 
 ## Headless resume
 
-The CLI's print mode: `-p --resume <cliSessionId> "<wake text>" --output-format json`, hidden, in the session's folder, from the
+The CLI's print mode: `-p --resume <cliSessionId> "<wake text>" --permission-mode auto --output-format json`, hidden, in the session's folder, from the
 desktop's own CLI. The env drops the auth variables, the session variables of the desktop app and the OAuth switches (`strip_env` in
 `argus-overlord`), so the CLI uses its own sign-in. It is skipped when a running CLI process carries that
 session id. The login is the one Argus manages for the thread's account: the account whose Desktop account and organization match a

@@ -21,6 +21,10 @@ use super::outcome::{Outcome, parse};
 /// The variable the CLI reads an OAuth access token from.
 const LOGIN_ENV: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 
+/// The permission mode every headless resume runs in. The owner's rule: nothing runs outside auto mode. Without it the
+/// CLI starts in default mode and refuses every command its allow list does not name, since nobody can approve it.
+const PERMISSION_MODE: &str = "auto";
+
 /// A headless resume that runs longer than this is killed.
 pub const TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
@@ -39,6 +43,20 @@ pub fn session_running(session_id: &str) -> bool {
         .is_ok_and(|sample| carries_session(&sample.procs, session_id))
 }
 
+/// The CLI arguments of a headless resume: print mode, the session, the wake text, auto mode and a JSON result.
+fn resume_args<'a>(session_id: &'a str, text: &'a str) -> [&'a str; 8] {
+    [
+        "-p",
+        "--resume",
+        session_id,
+        text,
+        "--permission-mode",
+        PERMISSION_MODE,
+        "--output-format",
+        "json",
+    ]
+}
+
 /// Start the resume and return at once; a helper thread waits for the child, ends it after [`TIMEOUT`] and
 /// hands its [`Outcome`] to `on_done`. With a `login` the CLI runs with that access token, else with its own login.
 ///
@@ -54,14 +72,7 @@ pub fn resume(
 ) -> std::io::Result<()> {
     let mut command = hidden_command(exe);
     command
-        .args([
-            "-p",
-            "--resume",
-            session_id,
-            text,
-            "--output-format",
-            "json",
-        ])
+        .args(resume_args(session_id, text))
         .current_dir(cwd)
         .env_clear()
         .envs(strip_env(std::env::vars()))
@@ -127,5 +138,13 @@ mod tests {
         assert!(carries_session(&rows, "abc-123"));
         assert!(!carries_session(&rows, "abc-999"));
         assert!(!carries_session(&rows, "zzz"));
+    }
+
+    #[test]
+    fn a_headless_resume_runs_in_auto_mode() {
+        let args = resume_args("abc-123", "WAKE lead");
+        let at = args.iter().position(|a| *a == "--permission-mode").unwrap();
+        assert_eq!(args[at + 1], "auto");
+        assert_eq!(&args[..4], ["-p", "--resume", "abc-123", "WAKE lead"]);
     }
 }
