@@ -18,6 +18,7 @@ interface RecordFrameProps {
   title?: ReactNode;
   content?: ReactNode;
   menu?: ReactNode;
+  reserveMenu?: boolean;
   density?: FrameDensity;
   chevronOnIcon?: boolean;
   edge?: CardEdge;
