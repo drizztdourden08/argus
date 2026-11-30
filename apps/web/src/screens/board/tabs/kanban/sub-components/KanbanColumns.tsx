@@ -54,6 +54,8 @@ const KanbanColumns = (props: KanbanColumnsProps) => {
       onFoldedGroupsChange={onFolded}
       stack
       cardFrame="none"
+      grip={false}
+      cardDrag
       columns={columns}
       cardLabel={(card) => `${itemCode(card.item)} ${card.item.title}`}
       cardEdgeTone={(card) => leadTone(card.attention)}
