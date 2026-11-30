@@ -108,7 +108,7 @@ pub fn plan_folders(
         check_shape(&next, scope)?;
     }
     let mut steps = Vec::new();
-    create_missing(&mut next, &scopes, new_id, &mut steps)?;
+    create_missing(&mut next, &scopes, presence, new_id, &mut steps)?;
     fill_orders(&mut next, &scopes, presence, &mut steps);
     assign_chats(&mut next, &scopes, presence, &mut steps);
     reorder_folders(&mut next, &scopes, presence, &mut steps);
@@ -215,6 +215,7 @@ pub(super) fn set_order_list(
 fn create_missing(
     keys: &mut SidebarKeys,
     scopes: &[String],
+    presence: &Presence,
     new_id: &mut dyn FnMut() -> String,
     steps: &mut Vec<FolderStep>,
 ) -> Result<(), String> {
@@ -222,7 +223,11 @@ fn create_missing(
         for source in scopes.iter().filter(|s| *s != target) {
             let mut previous: Option<String> = None;
             for (src_id, name) in folder_list(keys, source) {
-                if folder_id(keys, target, &name).is_none() {
+                let exists = folder_id(keys, target, &name).is_some();
+                if !exists && !holds_a_chat_of(keys, presence, (source, &src_id), target) {
+                    continue;
+                }
+                if !exists {
                     let id = new_id();
                     let order =
                         insert_folder(keys, (source, &src_id), (target, &id), previous.as_deref())?;
@@ -238,6 +243,30 @@ fn create_missing(
         }
     }
     Ok(())
+}
+
+/// Whether the target scope holds a chat the source assigns to the folder. A folder with no
+/// such chat is not created: Claude prunes empty folders when it starts, so it would come back.
+fn holds_a_chat_of(
+    keys: &SidebarKeys,
+    presence: &Presence,
+    (source, src_id): (&str, &str),
+    target: &str,
+) -> bool {
+    let Some(held) = presence.get(target) else {
+        return false;
+    };
+    let Some(assignments) = entry(&keys.group_scopes, source)
+        .and_then(|e| e.get("assignments"))
+        .and_then(Value::as_object)
+    else {
+        return false;
+    };
+    assignments
+        .iter()
+        .filter(|(_, folder)| folder.as_str() == Some(src_id))
+        .filter_map(|(key, _)| key.strip_prefix("code:"))
+        .any(|sid| held.contains_key(sid))
 }
 
 /// Adds a copy of the source folder to the target scope, right after the folder named
@@ -918,11 +947,11 @@ mod tests {
     fn a_missing_folder_is_created_after_its_predecessor() {
         let a = scope_data(
             &[("cg-a1", "Alpha"), ("cg-a2", "Beta"), ("cg-a3", "Gamma")],
-            &[],
+            &[("s2", Some("cg-a2"))],
         );
         let b = scope_data(&[("cg-b1", "Alpha"), ("cg-b3", "Gamma")], &[]);
         let k = keys(&[(A, a), (B, b)]);
-        let plan = run(&k, &presence(&[], &[]));
+        let plan = run(&k, &presence(&[("s2", 5)], &[("s2", 5)]));
         assert_eq!(
             plan.steps,
             vec![FolderStep::CreateFolder {
@@ -996,13 +1025,29 @@ mod tests {
 
     #[test]
     fn a_folder_only_one_side_has_is_created_on_the_other() {
-        let a = scope_data(&[("cg-a1", "Only A")], &[]);
-        let b = scope_data(&[("cg-b1", "Only B")], &[]);
-        let plan = run(&keys(&[(A, a), (B, b)]), &presence(&[], &[]));
+        let a = scope_data(&[("cg-a1", "Only A")], &[("s1", Some("cg-a1"))]);
+        let b = scope_data(&[("cg-b1", "Only B")], &[("s2", Some("cg-b1"))]);
+        let plan = run(
+            &keys(&[(A, a), (B, b)]),
+            &presence(&[("s1", 5), ("s2", 5)], &[("s1", 5), ("s2", 5)]),
+        );
         assert_eq!(plan.steps.len(), 2);
         assert!(folder_id(&plan.keys, A, "Only B").is_some());
         assert!(folder_id(&plan.keys, B, "Only A").is_some());
         assert!(folder_id(&plan.keys, A, "Only A").is_some());
+    }
+
+    #[test]
+    fn a_folder_whose_chats_are_all_absent_is_not_created() {
+        let a = scope_data(
+            &[("cg-a1", "Gone"), ("cg-a2", "Kept")],
+            &[("old", Some("cg-a1")), ("here", Some("cg-a2"))],
+        );
+        let b = scope_data(&[], &[]);
+        let plan = run(&keys(&[(A, a), (B, b)]), &presence(&[("here", 5)], &[("here", 5)]));
+        assert!(folder_id(&plan.keys, B, "Gone").is_none());
+        assert!(folder_id(&plan.keys, B, "Kept").is_some());
+        assert_eq!(plan.steps.iter().filter(|s| matches!(s, FolderStep::CreateFolder { .. })).count(), 1);
     }
 
     #[test]

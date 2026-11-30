@@ -367,6 +367,19 @@ pub fn set_artifacts(record: &mut Value, artifacts: &[Value]) {
     }
 }
 
+/// Gives the record the artifact order of `current` when both hold the same artifacts: Claude
+/// keeps its own order, so the merge sort must not make a record with no real change differ.
+pub fn keep_artifact_order(record: &mut Value, current: &Value) {
+    let list = |v: &Value| v.get(ARTIFACTS_KEY).and_then(Value::as_array).cloned();
+    let (Some(merged), Some(held)) = (list(record), list(current)) else {
+        return;
+    };
+    let same = merged.len() == held.len() && merged.iter().all(|a| held.contains(a));
+    if same {
+        set_artifacts(record, &held);
+    }
+}
+
 // test-tag: critical
 #[cfg(test)]
 mod tests {

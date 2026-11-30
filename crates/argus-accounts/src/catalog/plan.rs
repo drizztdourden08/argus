@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::merge::{
-    advance_history, archive_vote, fill_missing, fingerprint, full_record, merge_archive,
-    merge_archive_set_at, merge_artifacts, merge_lineage, set_archive_set_at, set_archived,
-    set_artifacts, set_lineage,
+    advance_history, archive_vote, fill_missing, fingerprint, full_record, keep_artifact_order,
+    merge_archive, merge_archive_set_at, merge_artifacts, merge_lineage, set_archive_set_at,
+    set_archived, set_artifacts, set_lineage,
 };
 use super::read::is_uuid;
 use crate::config::ArchiveRule;
@@ -397,6 +397,7 @@ impl Planner<'_> {
         };
         fill_missing(&mut record, copies);
         apply_overlay(&mut record, overlay);
+        keep_artifact_order(&mut record, &current);
         if let Some(map) = record.as_object_mut() {
             map.remove("transcriptUnavailable");
         }

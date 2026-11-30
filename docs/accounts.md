@@ -107,7 +107,10 @@ Each run is Scan, Compare, Plan, Back up, Apply, Verify. The merge rules:
   members and the order follow the newest account. An archived chat keeps its folder. A filed
   chat stays filed: an unfiled copy opened later never takes it out. A section view setting
   (`groupBy`) one account lacks is taken from the other, the system sections included. A folder
-  that holds only deleted chats shows as empty in the compare, not as a difference.
+  that holds only deleted chats shows as empty in the compare, not as a difference. A folder is
+  not created in a scope that holds none of its chats, since Claude prunes empty folders.
+- Artifacts. A record that holds the same artifacts keeps its own order, so a reorder alone is
+  no change.
 - Idempotent. Verify plans again after the writes and fails loudly if anything still differs. A
   second run plans no write.
 
@@ -188,7 +191,8 @@ The web reads `accountsState/switch` in the portfolio scope
 
 - `phase`: `idle`, `countdown`, `handover`, `sync`, `switching`, `verifying`, `done`, `failed` or
   `cancelled`. A switch that went through is `verifying` until the sidebar check 20 seconds after
-  the start, then `done`, or `failed` when the sidebars differ again.
+  the start, then `done`, or `failed` when the sidebars differ again. The check does not count a
+  chat whose target record is newer than the source's (it kept running on the new account).
 - `desktopPhase` and `desktopSteps`: the Desktop phase (`waiting_for_quit` included) and the eight
   steps above.
 - `countdownEndsAt`: ISO, or null.

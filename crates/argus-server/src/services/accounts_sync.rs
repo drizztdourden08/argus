@@ -13,7 +13,7 @@ use argus_accounts::sidebar::LevelDbSidebar;
 use argus_accounts::sync::Route;
 use argus_accounts::sync::backup::{self, UndoReport};
 use argus_accounts::sync::{
-    Compare, Drift, Env, Mode, Progress, Summary, build_compare, chat_counts, drift_of,
+    Compare, Drift, Env, Mode, Progress, Summary, build_compare, chat_counts, drift_left, drift_of,
     lock_running, run, run_onto, scan_and_plan, scan_and_plan_onto,
 };
 use argus_accounts::types::{Account, Scope};
@@ -281,7 +281,7 @@ impl AccountsService {
     /// When an account has no Desktop scope, or the chats or the sidebar cannot be read.
     pub(crate) fn copy_left(&self, from: &Account, to: &Account) -> Result<usize, String> {
         let route = route_of(from, to)?;
-        self.with_env(|env| scan_and_plan_onto(env, &route).map(|p| drift_of(&p).total))?
+        self.with_env(|env| scan_and_plan_onto(env, &route).map(|p| drift_left(&p, &route).total))?
     }
 
     /// The rows of the Compare view.

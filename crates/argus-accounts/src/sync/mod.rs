@@ -16,7 +16,7 @@ pub mod steps;
 pub use backup::{Manifest, UndoReport, undo};
 pub use compare::{Compare, build_compare};
 pub use counts::{ChatCounts, chat_counts};
-pub use drift::{Drift, drift_of};
+pub use drift::{Drift, drift_left, drift_of};
 pub use job::{Env, Mode, Phase, Progress, Summary, lock_running, run, scan_and_plan};
 pub use onto::{Route, run_onto, scan_and_plan_onto};
 pub use steps::{StepKind, StepSink, StepState, SyncStep};

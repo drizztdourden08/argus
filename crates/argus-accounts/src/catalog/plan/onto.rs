@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::{ChangeKind, Loaded, Overlay, Plan, Planner, apply_overlay, load_scope};
-use crate::catalog::merge::{fill_missing, full_record};
+use crate::catalog::merge::{fill_missing, full_record, keep_artifact_order};
 use crate::config::ArchiveRule;
 use crate::ports::{Catalog, Transcripts};
 use crate::types::Scope;
@@ -88,6 +88,7 @@ impl Planner<'_> {
         let mut record = full_record(copies);
         fill_missing(&mut record, std::slice::from_ref(&current));
         apply_overlay(&mut record, overlay);
+        keep_artifact_order(&mut record, &current);
         if record == current {
             return;
         }
@@ -148,6 +149,21 @@ mod tests {
         assert_eq!(change.data["isArchived"], true);
         assert_eq!(change.data["customKey"], "kept");
         assert_eq!(plan.conflicts.len(), 0);
+    }
+
+    #[test]
+    fn the_same_artifacts_in_the_targets_own_order_are_no_change() {
+        let (fx, a, b) = setup();
+        let older = json!({ "url": "u1", "updatedAt": 1 });
+        let newer = json!({ "url": "u2", "updatedAt": 9 });
+        let mut mine = record(1, 10);
+        mine["publishedArtifacts"] = json!([older, newer]);
+        let mut theirs = record(1, 10);
+        theirs["publishedArtifacts"] = json!([older, newer]);
+        fx.put(&a, 1, &mine);
+        fx.put(&b, 1, &theirs);
+        fx.transcript(1);
+        assert_eq!(onto(&fx, &a, &b).changes.len(), 0);
     }
 
     #[test]
