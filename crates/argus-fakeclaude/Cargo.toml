@@ -1,6 +1,6 @@
 [package]
 name = "argus-fakeclaude"
-description = "A fake Claude Desktop that holds its lock, reconciles its sidebar like Claude and quits on a file."
+description = "A fake desktop chat app for the switch simulation: it holds its lock, reconciles its sidebar and quits on a file."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

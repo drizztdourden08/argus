@@ -13,7 +13,7 @@
 use argus_core::lead::canonical;
 use std::sync::Arc;
 
-use argus_accounts::handover::{AgentStop, DeskError, Estimate, LeadAction};
+use argus_accounts::handover::{AgentStop, Cycle, DeskError, Estimate, LeadAction};
 use argus_core::clock::now_iso;
 use argus_core::{ApiError, ErrorCode};
 use serde_json::{Value, json};
@@ -52,6 +52,18 @@ pub(super) fn text<'a>(body: &'a Value, key: &str) -> Option<&'a str> {
     body.get(key)
         .and_then(Value::as_str)
         .filter(|t| !t.trim().is_empty())
+}
+
+/// The lead a body names: its board and its canonical thread.
+pub(super) fn lead_of(body: &Value) -> Result<(String, String), ApiError> {
+    let board = text(body, "board").ok_or_else(|| ApiError::bad_request("board is required"))?;
+    let thread = text(body, "thread").ok_or_else(|| ApiError::bad_request("thread is required"))?;
+    Ok((board.to_owned(), canonical(thread).into_owned()))
+}
+
+/// The id and phase of a cycle, as the answers show it.
+pub(super) fn cycle_ref(cycle: &Cycle) -> Value {
+    json!({ "id": cycle.id, "phase": cycle.phase })
 }
 
 fn bounded(body: &Value, key: &str, max: usize) -> Result<Option<String>, ApiError> {
@@ -129,22 +141,16 @@ async fn cycle(ctx: Ctx) -> Reply {
 
 /// `resumed` or `not_resumed`: the resume task's verdict on one lead of the cycle.
 fn resume_report(handovers: &Handovers, body: &Value, resumed: bool) -> Reply {
-    let board = text(body, "board").ok_or_else(|| ApiError::bad_request("board is required"))?;
-    let thread = text(body, "thread").ok_or_else(|| ApiError::bad_request("thread is required"))?;
+    let (board, thread) = lead_of(body)?;
     let desk = handovers.desk();
     let id = desk
         .cycle()
-        .and_then(|c| {
-            c.handover_of(board, &canonical(thread))
-                .map(|h| h.id.clone())
-        })
+        .and_then(|c| c.handover_of(&board, &thread).map(|h| h.id.clone()))
         .ok_or_else(|| ApiError::not_found("no such lead in the handover cycle"))?;
     let handover = desk
         .mark_resumed(&id, resumed)
         .map_err(|e| desk_error(&e))?;
-    let cycle = desk
-        .cycle()
-        .map(|c| json!({ "id": c.id, "phase": c.phase }));
+    let cycle = desk.cycle().map(|c| cycle_ref(&c));
     Ok(json_reply(
         200,
         &json!({ "handover": handover, "cycle": cycle }),
@@ -160,13 +166,7 @@ async fn handover(ctx: Ctx) -> Reply {
         _ => {}
     }
     let action = action_of(&body)?;
-    let board = text(&body, "board")
-        .ok_or_else(|| ApiError::bad_request("board is required"))?
-        .to_owned();
-    let thread = text(&body, "thread")
-        .ok_or_else(|| ApiError::bad_request("thread is required"))?
-        .to_owned();
-    let thread = canonical(&thread).into_owned();
+    let (board, thread) = lead_of(&body)?;
     let desk = Arc::clone(&handovers);
     let reply =
         tokio::task::spawn_blocking(move || desk.lead((&board, &thread), action, &accounts))
@@ -178,7 +178,7 @@ async fn handover(ctx: Ctx) -> Reply {
         "handover": reply.handover,
         "next": reply.next,
         "expects": reply.expects,
-        "cycle": cycle.map(|c| json!({ "id": c.id, "phase": c.phase })),
+        "cycle": cycle.map(|c| cycle_ref(&c)),
     });
     Ok(json_reply(200, &body))
 }

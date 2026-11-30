@@ -97,6 +97,65 @@ pub(super) fn full_key(name: &str) -> Vec<u8> {
     k
 }
 
+/// The three keys from their stored values, in the order of [`KEY_NAMES`].
+///
+/// # Errors
+/// When a value is missing or does not decode.
+pub fn keys_from_raw(found: Vec<Option<Vec<u8>>>) -> Result<SidebarKeys, String> {
+    let mut parts: Vec<(u8, Value)> = Vec::with_capacity(KEY_NAMES.len());
+    for (name, raw) in KEY_NAMES.iter().zip(found) {
+        let raw = raw.ok_or_else(|| format!("the store has no `{name}` key"))?;
+        parts.push(decode_value(&raw).map_err(|e| format!("{name}: {e}"))?);
+    }
+    let (e2, dframe_store) = parts.remove(2);
+    let (e1, group_scopes) = parts.remove(1);
+    let (e0, code_sections) = parts.remove(0);
+    Ok(SidebarKeys {
+        code_sections,
+        group_scopes,
+        dframe_store,
+        encodings: [e0, e1, e2],
+    })
+}
+
+/// The three keys encoded for the store, their wrapper timestamps set to `now_ms`, each with
+/// its key name.
+///
+/// # Errors
+/// When a value does not encode.
+pub fn stamped_raw(
+    keys: &SidebarKeys,
+    now_ms: i64,
+) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
+    let mut stamped = keys.clone();
+    bump_timestamp(&mut stamped.code_sections, now_ms);
+    bump_timestamp(&mut stamped.group_scopes, now_ms);
+    bump_timestamp(&mut stamped.dframe_store, now_ms);
+    let values = [
+        &stamped.code_sections,
+        &stamped.group_scopes,
+        &stamped.dframe_store,
+    ];
+    KEY_NAMES
+        .iter()
+        .zip(values)
+        .zip(stamped.encodings)
+        .map(|((name, value), enc)| Ok((*name, encode_value(enc, value)?)))
+        .collect()
+}
+
+/// Writes the three keys into an open store.
+///
+/// # Errors
+/// When a value does not encode or a write fails.
+pub fn put_stamped(db: &mut DB, keys: &SidebarKeys, now_ms: i64) -> Result<(), String> {
+    for (name, raw) in stamped_raw(keys, now_ms)? {
+        db.put(&full_key(name), &raw)
+            .map_err(|e| format!("cannot write `{name}`: {e}"))?;
+    }
+    Ok(())
+}
+
 fn open_db(dir: &Path) -> Result<DB, String> {
     let opt = Options {
         create_if_missing: false,
@@ -119,20 +178,7 @@ fn load_keys(db: &mut DB) -> Result<SidebarKeys, String> {
             found[i] = Some(value);
         }
     }
-    let mut parts: Vec<(u8, Value)> = Vec::with_capacity(3);
-    for (name, raw) in KEY_NAMES.iter().zip(found) {
-        let raw = raw.ok_or_else(|| format!("the sidebar store has no `{name}` key"))?;
-        parts.push(decode_value(&raw).map_err(|e| format!("{name}: {e}"))?);
-    }
-    let (e2, dframe_store) = parts.remove(2);
-    let (e1, group_scopes) = parts.remove(1);
-    let (e0, code_sections) = parts.remove(0);
-    Ok(SidebarKeys {
-        code_sections,
-        group_scopes,
-        dframe_store,
-        encodings: [e0, e1, e2],
-    })
+    keys_from_raw(found)
 }
 
 /// A temporary copy of the live folder, removed when dropped.
@@ -239,26 +285,12 @@ impl LevelDbSidebar {
         target: Option<&Scope>,
     ) -> Result<(), String> {
         ensure_unlocked(&self.dir)?;
-        let mut stamped = keys.clone();
-        let now = now_ms();
-        bump_timestamp(&mut stamped.code_sections, now);
-        bump_timestamp(&mut stamped.group_scopes, now);
-        bump_timestamp(&mut stamped.dframe_store, now);
-        let values = [
-            &stamped.code_sections,
-            &stamped.group_scopes,
-            &stamped.dframe_store,
-        ];
         let mut db = open_db(&self.dir)?;
         if load_keys(&mut db)? != *scanned {
             let _ = db.close();
             return Err(CHANGED.to_owned());
         }
-        for ((name, value), enc) in KEY_NAMES.iter().zip(values).zip(stamped.encodings) {
-            let raw = encode_value(enc, value)?;
-            db.put(&full_key(name), &raw)
-                .map_err(|e| format!("cannot write `{name}`: {e}"))?;
-        }
+        put_stamped(&mut db, keys, now_ms())?;
         if let Some(target) = target {
             put_flags(&mut db, target)?;
         }
@@ -360,11 +392,7 @@ mod tests {
             dframe_store: json!({"state": {}}),
             encodings: [1, 1, 1],
         };
-        let values = [&live.code_sections, &live.group_scopes, &live.dframe_store];
-        for (name, value) in KEY_NAMES.iter().zip(values) {
-            db.put(&full_key(name), &encode_value(1, value).unwrap())
-                .unwrap();
-        }
+        put_live(&mut db, &live);
         db.close().unwrap();
         let store = LevelDbSidebar::at(dir.path().to_path_buf());
         let mut stale = live.clone();
@@ -374,6 +402,14 @@ mod tests {
             Err(CHANGED.to_owned())
         );
         assert!(store.write_keys(&live, &live, None).is_ok());
+    }
+
+    fn put_live(db: &mut DB, live: &SidebarKeys) {
+        let values = [&live.code_sections, &live.group_scopes, &live.dframe_store];
+        for (name, value) in KEY_NAMES.iter().zip(values) {
+            db.put(&full_key(name), &encode_value(1, value).unwrap())
+                .unwrap();
+        }
     }
 
     fn seeded(dir: &Path, dframe_store: Value) -> SidebarKeys {
@@ -388,11 +424,7 @@ mod tests {
             dframe_store,
             encodings: [1, 1, 1],
         };
-        let values = [&live.code_sections, &live.group_scopes, &live.dframe_store];
-        for (name, value) in KEY_NAMES.iter().zip(values) {
-            db.put(&full_key(name), &encode_value(1, value).unwrap())
-                .unwrap();
-        }
+        put_live(&mut db, &live);
         db.put(&full_key(PENDING_BASE), &encode_text("old"))
             .unwrap();
         db.close().unwrap();

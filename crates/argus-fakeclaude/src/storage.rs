@@ -5,7 +5,7 @@ use std::path::Path;
 
 use argus_accounts::sidebar::SidebarKeys;
 use argus_accounts::sidebar::store::{
-    KEY_NAMES, KEY_PREFIX, bump_timestamp, decode_value, encode_value,
+    KEY_NAMES, KEY_PREFIX, keys_from_raw, stamped_raw,
 };
 use rusty_leveldb::{DB, LdbIterator, Options};
 
@@ -53,37 +53,16 @@ impl Storage {
 
     /// The three sidebar keys, decoded.
     pub fn read_keys(&mut self) -> Result<SidebarKeys, String> {
-        let mut parts = Vec::with_capacity(KEY_NAMES.len());
-        for name in KEY_NAMES {
-            let raw = self
-                .db
-                .get(&full_key(name))
-                .ok_or_else(|| format!("the store has no `{name}` key"))?;
-            parts.push(decode_value(&raw).map_err(|e| format!("{name}: {e}"))?);
-        }
-        let (e2, dframe_store) = parts.remove(2);
-        let (e1, group_scopes) = parts.remove(1);
-        let (e0, code_sections) = parts.remove(0);
-        Ok(SidebarKeys {
-            code_sections,
-            group_scopes,
-            dframe_store,
-            encodings: [e0, e1, e2],
-        })
+        let found = KEY_NAMES
+            .iter()
+            .map(|n| self.db.get(&full_key(n)))
+            .collect();
+        keys_from_raw(found)
     }
 
     /// Writes the three sidebar keys, their wrapper timestamps set to `now_ms`.
     pub fn write_keys(&mut self, keys: &SidebarKeys, now_ms: i64) -> Result<(), String> {
-        let mut stamped = keys.clone();
-        bump_timestamp(&mut stamped.code_sections, now_ms);
-        bump_timestamp(&mut stamped.group_scopes, now_ms);
-        let values = [
-            &stamped.code_sections,
-            &stamped.group_scopes,
-            &stamped.dframe_store,
-        ];
-        for ((name, value), enc) in KEY_NAMES.iter().zip(values).zip(stamped.encodings) {
-            let raw = encode_value(enc, value)?;
+        for (name, raw) in stamped_raw(keys, now_ms)? {
             self.put(name, &raw)?;
         }
         self.db
