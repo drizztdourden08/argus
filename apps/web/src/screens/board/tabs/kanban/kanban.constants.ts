@@ -72,7 +72,7 @@ const PURGE_SCOPES: { value: PurgeScope; label: string }[] = [
 
 const NOTE_WORD: Record<NoteKind, string> = { decision: 'decision', followup: 'note' };
 
-const ORDER_HINT = 'Switch the order to Manual to reorder.';
+const ORDER_HINT = 'The order is now Manual, so the card stays where you dropped it.';
 
 const GROUP_HINT = 'Group by Status or Thread to move a card across columns.';
 

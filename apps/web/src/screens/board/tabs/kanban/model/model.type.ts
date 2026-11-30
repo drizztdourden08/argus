@@ -188,8 +188,7 @@ interface DropInput {
 
 type DropPlan =
   | { kind: 'none' }
-  | { kind: 'order-off' }
-  | { kind: 'reorder'; place: PlaceAmong }
+  | { kind: 'reorder'; place: PlaceAmong; switchOrder?: true }
   | { kind: 'group-off' }
   | { kind: 'status' | 'thread'; to: string; place: PlaceAmong };
 

@@ -29,12 +29,12 @@ const KanbanColumns = (props: KanbanColumnsProps) => {
   const { boardKey, view, state, threads, now, selection, ops, onOpen } = props;
   const { group, order, direction } = state.prefs;
   const ids = view.columns.flatMap((column) => column.cards.map((card) => card.id));
-  const onMove = (move: KanbanMove) => {
-    const card = view.cards.find((candidate) => candidate.id === move.cardId);
-    if (card) applyDrop(planDrop({ columns: view.columns, move, group, order, direction, targets: view.targets }), card.item, ops);
-  };
   const epics = state.epicsView && group !== 'parent';
   const shown = epics ? epicColumns(view.columns, view.parents) : view.columns;
+  const onMove = (move: KanbanMove) => {
+    const card = view.cards.find((candidate) => candidate.id === move.cardId);
+    if (card) applyDrop(planDrop({ columns: shown, move, group, order, direction, targets: view.targets }), card.item, ops, () => state.setOrder('rank'));
+  };
   const keys = epicKeys(shown);
   const columns = columnDefs(props, shown);
   const folded = epics ? epicFolded(state.foldedGroups, keys) : state.foldedGroups;

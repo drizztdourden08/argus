@@ -40,9 +40,9 @@ describe('K1 where a drop puts a card', { tags: ['critical'] }, () => {
     expect(planOf(back)).toEqual({ kind: 'reorder', place: { before: 'I-1' } });
   });
 
-  it('says to switch to Manual for a reorder when the order is by update', () => {
+  it('switches the order to Manual for a reorder when the order is by update', () => {
     const move = { cardId: 'I-1', from: { columnId: 'todo', index: 0 }, to: { columnId: 'todo', index: 1 } };
-    expect(planOf(move, 'status', 'updated')).toEqual({ kind: 'order-off' });
+    expect(planOf(move, 'status', 'updated')).toEqual({ kind: 'reorder', place: { after: 'I-2' }, switchOrder: true });
   });
 
   it('does nothing for a drop where it was', () => {
