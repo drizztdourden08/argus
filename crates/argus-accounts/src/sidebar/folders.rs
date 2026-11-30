@@ -954,12 +954,19 @@ mod tests {
         let plan = run(&k, &presence(&[("s2", 5)], &[("s2", 5)]));
         assert_eq!(
             plan.steps,
-            vec![FolderStep::CreateFolder {
-                scope: B.into(),
-                name: "Beta".into(),
-                new_id: "cg-new-1".into(),
-                order: 2,
-            }]
+            vec![
+                FolderStep::CreateFolder {
+                    scope: B.into(),
+                    name: "Beta".into(),
+                    new_id: "cg-new-1".into(),
+                    order: 2,
+                },
+                FolderStep::AssignChat {
+                    scope: B.into(),
+                    session_id: "s2".into(),
+                    folder_name: "Beta".into(),
+                },
+            ]
         );
         let names: Vec<String> = folder_list(&plan.keys, B)
             .into_iter()
@@ -1031,7 +1038,12 @@ mod tests {
             &keys(&[(A, a), (B, b)]),
             &presence(&[("s1", 5), ("s2", 5)], &[("s1", 5), ("s2", 5)]),
         );
-        assert_eq!(plan.steps.len(), 2);
+        let created = plan
+            .steps
+            .iter()
+            .filter(|s| matches!(s, FolderStep::CreateFolder { .. }))
+            .count();
+        assert_eq!(created, 2);
         assert!(folder_id(&plan.keys, A, "Only B").is_some());
         assert!(folder_id(&plan.keys, B, "Only A").is_some());
         assert!(folder_id(&plan.keys, A, "Only A").is_some());
@@ -1044,10 +1056,18 @@ mod tests {
             &[("old", Some("cg-a1")), ("here", Some("cg-a2"))],
         );
         let b = scope_data(&[], &[]);
-        let plan = run(&keys(&[(A, a), (B, b)]), &presence(&[("here", 5)], &[("here", 5)]));
+        let plan = run(
+            &keys(&[(A, a), (B, b)]),
+            &presence(&[("here", 5)], &[("here", 5)]),
+        );
         assert!(folder_id(&plan.keys, B, "Gone").is_none());
         assert!(folder_id(&plan.keys, B, "Kept").is_some());
-        assert_eq!(plan.steps.iter().filter(|s| matches!(s, FolderStep::CreateFolder { .. })).count(), 1);
+        let created = plan
+            .steps
+            .iter()
+            .filter(|s| matches!(s, FolderStep::CreateFolder { .. }))
+            .count();
+        assert_eq!(created, 1);
     }
 
     #[test]
