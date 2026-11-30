@@ -22,7 +22,7 @@ const frameHeader = (props: KanbanColumnsProps, id: string, column: KanbanColumn
   if (key && !key.epic) return <NoEpicHeader count={count} fold={fold} />;
   const parent = view.parents.get(key ? (key.epic ?? '') : id);
   if (!parent) return undefined;
-  return <EpicHeader parent={parent} count={count} menu={cardMenuGroups({ item: parent, threads, ops, onOpen })} fold={fold} onOpen={onOpen} />;
+  return <EpicHeader parent={parent} count={count} menu={cardMenuGroups({ item: parent, threads, ops, onOpen })} fold={fold} />;
 };
 
 const KanbanColumns = (props: KanbanColumnsProps) => {
@@ -32,10 +32,6 @@ const KanbanColumns = (props: KanbanColumnsProps) => {
   const onMove = (move: KanbanMove) => {
     const card = view.cards.find((candidate) => candidate.id === move.cardId);
     if (card) applyDrop(planDrop({ columns: view.columns, move, group, order, direction, targets: view.targets }), card.item, ops);
-  };
-  const onCardOpen = (cardId: string) => {
-    const card = view.cards.find((candidate) => candidate.id === cardId);
-    if (card) onOpen(itemCode(card.item));
   };
   const epics = state.epicsView && group !== 'parent';
   const shown = epics ? epicColumns(view.columns, view.parents) : view.columns;
@@ -55,7 +51,6 @@ const KanbanColumns = (props: KanbanColumnsProps) => {
       cardTint={cardTint}
       groupAccent={(groupId) => (epics && epicKeyOf(groupId)?.epic ? EPIC_ACCENT : undefined)}
       onMove={onMove}
-      onCardOpen={onCardOpen}
       renderGroupHeader={(groupId, column, fold) => frameHeader(props, groupId, column, fold)}
       renderCard={(card, frame) => (
         <ItemCard

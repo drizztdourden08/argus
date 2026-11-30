@@ -89,7 +89,6 @@ interface EpicHeaderProps {
   count: number;
   menu: readonly MenuGroup[];
   fold: KanbanGroupFold;
-  onOpen: (id: string) => void;
 }
 
 interface NoEpicHeaderProps {

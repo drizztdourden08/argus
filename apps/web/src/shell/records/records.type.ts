@@ -150,8 +150,8 @@ interface RecordMenuProps {
 interface RecordCardProps {
   head: RecordHeadProps;
   title: string;
-  openLabel: string;
-  onOpen: () => void;
+  openLabel?: string;
+  onOpen?: () => void;
   clamp?: number;
   time?: RecordTimeValue;
   compact?: boolean;

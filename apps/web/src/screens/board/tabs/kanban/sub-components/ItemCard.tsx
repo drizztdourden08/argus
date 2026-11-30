@@ -36,8 +36,6 @@ const ItemCard = (props: ItemCardProps) => {
       menuOnHover
       compact={compact}
       chevronOnIcon
-      openLabel={`Open ${code}: ${item.title}`}
-      onOpen={() => onOpen(code)}
       signals={compact ? undefined : <CardTags card={card} now={now} onOpen={onOpen} />}
       foot={compact ? undefined : <CardFoot card={card} group={group} now={now} />}
       attrs={{ 'data-item': item.id }}

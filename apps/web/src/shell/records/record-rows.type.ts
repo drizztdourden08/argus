@@ -48,8 +48,8 @@ interface RecordRowProps {
 interface CardTitleProps {
   title: string;
   board: string;
-  label: string;
-  onOpen: () => void;
+  label?: string;
+  onOpen?: () => void;
   clamp: number;
 }
 
