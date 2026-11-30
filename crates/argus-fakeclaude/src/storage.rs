@@ -4,9 +4,7 @@
 use std::path::Path;
 
 use argus_accounts::sidebar::SidebarKeys;
-use argus_accounts::sidebar::store::{
-    KEY_NAMES, KEY_PREFIX, keys_from_raw, stamped_raw,
-};
+use argus_accounts::sidebar::store::{KEY_NAMES, KEY_PREFIX, keys_from_raw, stamped_raw};
 use rusty_leveldb::{DB, LdbIterator, Options};
 
 /// The encoding byte of a flag: Latin-1, like the values Argus writes.

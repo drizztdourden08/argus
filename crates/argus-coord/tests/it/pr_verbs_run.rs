@@ -75,7 +75,11 @@ async fn command_of(rig: &Rig, id: &str) -> String {
 
 /// The commit of the check record of run `id`.
 async fn checked_commit(rig: &Rig, id: &str) -> serde_json::Value {
-    let record = rig.t.get(&format!("/api/p/alpha/checks?run={id}")).await.json();
+    let record = rig
+        .t
+        .get(&format!("/api/p/alpha/checks?run={id}"))
+        .await
+        .json();
     record["runs"][0]["commit"].clone()
 }
 
