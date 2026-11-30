@@ -14,12 +14,11 @@
 use std::sync::Arc;
 
 use argus_accounts::handover::Cycle;
-use argus_core::lead::canonical;
 use argus_core::{ApiError, ErrorCode};
 use serde_json::{Value, json};
 
 use super::accounts::outward;
-use super::accounts_handover::{desk_error, services, text};
+use super::accounts_handover::{cycle_ref, desk_error, lead_of, services, text};
 use crate::reply::json_reply;
 use crate::router::Reply;
 use crate::services::AccountsService;
@@ -105,7 +104,7 @@ async fn skip_step(ctx: Ctx) -> Reply {
 fn answer(cycle: &Cycle, lead: (&str, &str)) -> Value {
     json!({
         "handover": cycle.handover_of(lead.0, lead.1),
-        "cycle": { "id": cycle.id, "phase": cycle.phase },
+        "cycle": cycle_ref(cycle),
     })
 }
 
@@ -113,12 +112,7 @@ async fn skip_thread(ctx: Ctx) -> Reply {
     guard(&ctx)?;
     let (accounts, handovers) = services(&ctx)?;
     let body: Value = ctx.json().await?;
-    let board = text(&body, "board")
-        .ok_or_else(|| ApiError::bad_request("board is required"))?
-        .to_owned();
-    let thread =
-        text(&body, "thread").ok_or_else(|| ApiError::bad_request("thread is required"))?;
-    let thread = canonical(thread).into_owned();
+    let (board, thread) = lead_of(&body)?;
     let svc = ctx.svc.clone();
     let done = tokio::task::spawn_blocking(move || {
         let lead = (board.as_str(), thread.as_str());

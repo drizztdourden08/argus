@@ -417,7 +417,7 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
-    use super::{Desk, DeskError, LeadAction, StartRequest};
+    use super::{Desk, DeskError, LeadAction, LeadReply, Outcome, StartRequest};
     use crate::config::EstimateDefaults;
     use crate::handover::{
         AgentStop, Cycle, CycleMode, CyclePhase, HandoverState, Lead, Via, WakeKind,
@@ -498,6 +498,20 @@ mod tests {
         (world, desk)
     }
 
+    fn status_of(desk: &Desk) -> Result<LeadReply, DeskError> {
+        desk.lead(
+            ("rotp", "lead"),
+            LeadAction::Status,
+            None,
+            &EstimateDefaults::default(),
+        )
+    }
+
+    fn begin(desk: &Desk, mode: CycleMode) -> Outcome {
+        desk.start(request(mode), &EstimateDefaults::default())
+            .unwrap()
+    }
+
     fn request(mode: CycleMode) -> StartRequest {
         StartRequest {
             account: "second".into(),
@@ -524,8 +538,7 @@ mod tests {
     #[test]
     fn a_second_cycle_waits_for_the_first() {
         let (_, desk) = desk(&["rotp"]);
-        desk.start(request(CycleMode::Auto), &EstimateDefaults::default())
-            .unwrap();
+        begin(&desk, CycleMode::Auto);
         let err = desk
             .start(request(CycleMode::Now), &EstimateDefaults::default())
             .unwrap_err();
@@ -540,16 +553,8 @@ mod tests {
     #[test]
     fn the_last_write_notices_the_overlord_and_reports_the_event() {
         let (world, desk) = desk(&["rotp"]);
-        desk.start(request(CycleMode::Now), &EstimateDefaults::default())
-            .unwrap();
-        let status = desk
-            .lead(
-                ("rotp", "lead"),
-                LeadAction::Status,
-                None,
-                &EstimateDefaults::default(),
-            )
-            .unwrap();
+        begin(&desk, CycleMode::Now);
+        let status = status_of(&desk).unwrap();
         assert_eq!(status.next, "write");
         assert_eq!(status.handover.state, HandoverState::Writing);
         let write = LeadAction::Write {
@@ -577,8 +582,7 @@ mod tests {
     #[test]
     fn a_spent_cycle_stays_closed_after_a_restart() {
         let (world, desk) = desk(&["rotp"]);
-        desk.start(request(CycleMode::Now), &EstimateDefaults::default())
-            .unwrap();
+        begin(&desk, CycleMode::Now);
         desk.cut_off_rest(Some(96.0)).unwrap();
         assert_eq!(desk.cycle().map(|c| c.phase), Some(CyclePhase::Ready));
         assert!(desk.spend().unwrap());
@@ -590,43 +594,27 @@ mod tests {
     #[test]
     fn a_cancelled_cycle_is_saved_with_its_leads_closed() {
         let (world, desk) = desk(&["rotp"]);
-        desk.start(request(CycleMode::Now), &EstimateDefaults::default())
-            .unwrap();
+        begin(&desk, CycleMode::Now);
         desk.cut_off_rest(Some(96.0)).unwrap();
         assert!(desk.cancel().unwrap());
         let saved = world.saved.lock().unwrap().clone().unwrap();
         assert_eq!(saved.phase, CyclePhase::Cancelled);
         assert_eq!(saved.leads[0].state, HandoverState::Resumed);
-        let status = desk
-            .lead(
-                ("rotp", "lead"),
-                LeadAction::Status,
-                None,
-                &EstimateDefaults::default(),
-            )
-            .unwrap();
+        let status = status_of(&desk).unwrap();
         assert_eq!(status.next, "resume");
     }
 
     #[test]
     fn no_cycle_answers_not_found() {
         let (_, desk) = desk(&[]);
-        let err = desk
-            .lead(
-                ("rotp", "lead"),
-                LeadAction::Status,
-                None,
-                &EstimateDefaults::default(),
-            )
-            .unwrap_err();
+        let err = status_of(&desk).unwrap_err();
         assert_eq!(err.status(), 404);
     }
 
     #[test]
     fn a_restarted_desk_keeps_the_cycle() {
         let (world, desk) = desk(&["rotp"]);
-        desk.start(request(CycleMode::Auto), &EstimateDefaults::default())
-            .unwrap();
+        begin(&desk, CycleMode::Auto);
         let again = Desk::new(world.clone(), world.clone(), world).unwrap();
         assert_eq!(again.cycle().map(|c| c.id), Some("SW-1".into()));
     }
@@ -654,8 +642,7 @@ mod tests {
     #[test]
     fn a_confirmed_idle_lead_is_saved_ready_via_idle() {
         let (world, desk) = desk(&["rotp"]);
-        desk.start(request(CycleMode::Now), &EstimateDefaults::default())
-            .unwrap();
+        begin(&desk, CycleMode::Now);
         let out = desk
             .confirm_idle(("rotp", "lead"), "idle.md", None)
             .unwrap();

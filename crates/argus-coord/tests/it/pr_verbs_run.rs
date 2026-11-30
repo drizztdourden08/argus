@@ -26,36 +26,57 @@ enum Fake {
 }
 
 #[cfg(windows)]
-fn write_fake(bin: &Path, record: &Path, fake: &Fake) {
+fn fake_source(record: &Path, fake: &Fake) -> String {
     let said = match fake {
         Fake::Merges => format!("echo {MERGE}\r\n"),
         Fake::Refuses => "echo required step lint is not passing 1>&2\r\nexit /b 1\r\n".to_owned(),
         Fake::Babbles => "echo merged, trust me\r\n".to_owned(),
     };
-    let args = format!(
-        "@echo off\r\necho %* > \"{}\"\r\ncd > \"{}.cwd\"\r\n",
-        record.display(),
-        record.display()
-    );
-    fs::write(bin.join("brock.cmd"), format!("{args}{said}")).expect("fake brock");
+    let record = record.display();
+    format!("@echo off\r\necho %* > \"{record}\"\r\ncd > \"{record}.cwd\"\r\n{said}")
+}
+
+#[cfg(not(windows))]
+fn fake_source(record: &Path, fake: &Fake) -> String {
+    let said = match fake {
+        Fake::Merges => format!("echo {MERGE}\n"),
+        Fake::Refuses => "echo 'required step lint is not passing' >&2\nexit 1\n".to_owned(),
+        Fake::Babbles => "echo 'merged, trust me'\n".to_owned(),
+    };
+    let record = record.display();
+    format!("#!/bin/sh\necho \"$@\" > '{record}'\npwd > '{record}.cwd'\n{said}")
+}
+
+#[cfg(windows)]
+fn write_fake(bin: &Path, record: &Path, fake: &Fake) {
+    fs::write(bin.join("brock.cmd"), fake_source(record, fake)).expect("fake brock");
 }
 
 #[cfg(not(windows))]
 fn write_fake(bin: &Path, record: &Path, fake: &Fake) {
     use std::os::unix::fs::PermissionsExt;
 
-    let said = match fake {
-        Fake::Merges => format!("echo {MERGE}\n"),
-        Fake::Refuses => "echo 'required step lint is not passing' >&2\nexit 1\n".to_owned(),
-        Fake::Babbles => "echo 'merged, trust me'\n".to_owned(),
-    };
-    let args = format!(
-        "#!/bin/sh\necho \"$@\" > '{0}'\npwd > '{0}.cwd'\n",
-        record.display()
-    );
     let file = bin.join("brock");
-    fs::write(&file, format!("{args}{said}")).expect("fake brock");
+    fs::write(&file, fake_source(record, fake)).expect("fake brock");
     fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).expect("executable");
+}
+
+/// The folder the fake `brock` ran in, lower case with forward slashes.
+fn ran_in(record: &Path) -> String {
+    let cwd = fs::read_to_string(format!("{}.cwd", record.display())).expect("cwd");
+    cwd.trim().replace('\\', "/").to_lowercase()
+}
+
+/// The command line the server recorded for run `id`.
+async fn command_of(rig: &Rig, id: &str) -> String {
+    let run = rig.t.get(&format!("/api/p/alpha/runs/{id}")).await.json()["run"].clone();
+    run["cmd"].as_str().unwrap_or_default().to_owned()
+}
+
+/// The commit of the check record of run `id`.
+async fn checked_commit(rig: &Rig, id: &str) -> serde_json::Value {
+    let record = rig.t.get(&format!("/api/p/alpha/checks?run={id}")).await.json();
+    record["runs"][0]["commit"].clone()
 }
 
 /// The environment of a call with the fake `brock` folder first on the PATH.
@@ -98,9 +119,8 @@ fn merge_runs_brock_in_the_project_root_and_records_the_commit_it_printed() {
     assert!(pr["mergedAt"].is_string());
     let args = fs::read_to_string(&record).expect("args");
     assert_eq!(args.trim().trim_matches('"'), "pr merge --local PR-1");
-    let cwd = fs::read_to_string(format!("{}.cwd", record.display())).expect("cwd");
-    let flat = |s: &str| s.trim().replace('\\', "/").to_lowercase();
-    assert!(flat(&cwd).ends_with("checkout"), "brock ran in {cwd}");
+    let cwd = ran_in(&record);
+    assert!(cwd.ends_with("checkout"), "brock ran in {cwd}");
 }
 
 #[test]
@@ -115,9 +135,8 @@ fn merge_runs_brock_in_the_integration_checkout_before_the_project_root() {
     fs::write(file, roots.to_string()).expect("remote.json");
     let (env, record) = with_fake(&local, &Fake::Merges);
     ok(&local.go_in(&["pr", "merge", "PR-1"], env));
-    let cwd = fs::read_to_string(format!("{}.cwd", record.display())).expect("cwd");
-    let flat = |s: &str| s.trim().replace('\\', "/").to_lowercase();
-    assert!(flat(&cwd).ends_with("integration"), "brock ran in {cwd}");
+    let cwd = ran_in(&record);
+    assert!(cwd.ends_with("integration"), "brock ran in {cwd}");
 }
 
 #[test]
@@ -196,11 +215,9 @@ async fn check_of_a_pr_without_a_commit_checks_the_head_commit_the_pr_records() 
     let (rig, _dirs) = check_rig(seed_with_pr).await;
     let ran = rig.run(&["check", "--pr", "PR-1", "--project", "alpha"]);
     assert_eq!(ok(&ran).trim(), "R-1 C-1 check started");
-    let run = rig.t.get("/api/p/alpha/runs/R-1").await.json()["run"].clone();
-    let command = run["cmd"].as_str().unwrap_or_default();
+    let command = command_of(&rig, "R-1").await;
     assert!(command.contains("--commit a6c5aba0"), "brock got {command}");
-    let record = rig.t.get("/api/p/alpha/checks?run=R-1").await.json();
-    assert_eq!(record["runs"][0]["commit"], "a6c5aba0");
+    assert_eq!(checked_commit(&rig, "R-1").await, "a6c5aba0");
     let explicit = [
         "check",
         "--pr",
@@ -211,8 +228,8 @@ async fn check_of_a_pr_without_a_commit_checks_the_head_commit_the_pr_records() 
         "alpha",
     ];
     assert_eq!(ok(&rig.run(&explicit)).trim(), "R-2 C-2 check started");
-    let record = rig.t.get("/api/p/alpha/checks?run=R-2").await.json();
-    assert_eq!(record["runs"][0]["commit"], SHA, "an explicit commit wins");
+    let wins = checked_commit(&rig, "R-2").await;
+    assert_eq!(wins, SHA, "an explicit commit wins");
     let unknown = rig.run(&["check", "--pr", "PR-9", "--project", "alpha"]);
     refused(&unknown, 1, "PR-9");
     rig.stop().await;
@@ -248,8 +265,7 @@ async fn check_starts_a_run_and_prints_its_run_and_record() {
         (run["name"].as_str(), run["by"].as_str()),
         (Some("check"), Some("worker"))
     );
-    let record = rig.t.get("/api/p/alpha/checks?run=R-1").await.json();
-    assert_eq!(record["runs"][0]["commit"], SHA);
+    assert_eq!(checked_commit(&rig, "R-1").await, SHA);
     let refused_run = rig.run(&["check", "--commit", "zz", "--project", "alpha"]);
     refused(&refused_run, 1, "commit must be 7 to 40 hex characters");
     let board_check = rig.run(&["check", "--project", "alpha", "--json"]);
@@ -269,8 +285,7 @@ async fn check_with_localpkg_passes_the_flag_to_brock_ci() {
     let (rig, _dirs) = check_rig(seed).await;
     let ran = rig.run(&["check", "--commit", SHA, "--localpkg", "--project", "alpha"]);
     assert_eq!(ok(&ran).trim(), "R-1 C-1 check started");
-    let run = rig.t.get("/api/p/alpha/runs/R-1").await.json()["run"].clone();
-    let command = run["cmd"].as_str().unwrap_or_default();
+    let command = command_of(&rig, "R-1").await;
     assert!(
         command.contains("--localpkg --project alpha"),
         "brock got {command}"
