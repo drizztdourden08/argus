@@ -6,7 +6,7 @@ import { itemCode } from '../../../../../shell';
 import { applyDrop } from '../behavior/apply-drop';
 import { cardMenuGroups } from '../behavior/card-menu-groups';
 import { leadTone } from '../attention';
-import { BOARD_LABEL, EPIC_ACCENT, EMPTY_COLUMN_STRINGS } from '../kanban.constants';
+import { BOARD_LAYOUT, EPIC_ACCENT, EMPTY_COLUMN_STRINGS } from '../kanban.constants';
 import type { KanbanColumnsProps } from '../kanban-props.type';
 import { cardTint, epicColumns, epicFolded, epicKeyOf, epicKeys, epicStored, planDrop } from '../model';
 import type { CardData } from '../model';
@@ -46,16 +46,9 @@ const KanbanColumns = (props: KanbanColumnsProps) => {
   return (
     <TesseraProvider overrides={EMPTY_COLUMN_STRINGS}>
     <KanbanBoard
-      label={BOARD_LABEL}
-      columnWidth="fill"
-      columnHeight="fit"
-      foldable={false}
+      {...BOARD_LAYOUT}
       foldedGroups={folded}
       onFoldedGroupsChange={onFolded}
-      stack
-      cardFrame="none"
-      grip={false}
-      cardDrag
       columns={columns}
       cardLabel={(card) => `${itemCode(card.item)} ${card.item.title}`}
       cardEdgeTone={(card) => leadTone(card.attention)}
