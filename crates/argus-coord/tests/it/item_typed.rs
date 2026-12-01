@@ -172,6 +172,46 @@ fn add_places_a_child_under_its_parent_and_a_typed_add_for_a_thread_assigns_it()
 }
 
 #[test]
+fn a_typed_add_for_a_thread_keeps_every_field_flag() {
+    let work = epic_with_story();
+    let by_flag = work.lead(&[
+        "item",
+        "add",
+        "Crash",
+        "--type",
+        "bug",
+        "--parent",
+        "I-2",
+        "--for",
+        "worker",
+        "--severity",
+        "S3",
+        "--expected",
+        "It opens at once",
+    ]);
+    assert_eq!(by_flag.code, 0, "{}", by_flag.err);
+    let made = item(&work, "I-4");
+    assert_eq!(made["thread"], "worker");
+    assert_eq!(made["fields"]["severity"], "S3");
+    assert_eq!(made["fields"]["expected"], "It opens at once");
+    let by_field = work.lead(&[
+        "item",
+        "add",
+        "Hang",
+        "--type",
+        "bug",
+        "--parent",
+        "I-2",
+        "--for",
+        "worker",
+        "--field",
+        "severity=S2",
+    ]);
+    assert_eq!(by_field.code, 0, "{}", by_field.err);
+    assert_eq!(item(&work, "I-5")["fields"]["severity"], "S2");
+}
+
+#[test]
 fn set_retypes_assigns_and_clears_a_parent() {
     let work = Work::new();
     let epic = work.seed_epic();
