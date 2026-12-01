@@ -159,9 +159,7 @@ impl State {
             return Ok(None);
         }
         match read_board_file(self.coord_home(), key).await {
-            Ok(Some(board)) if !self.stopped() => {
-                self.export_blocking(key, board).await.map(Some)
-            }
+            Ok(Some(board)) if !self.stopped() => self.export_blocking(key, board).await.map(Some),
             Ok(_) => Ok(None),
             Err(e) => {
                 self.errors.fetch_add(1, Ordering::SeqCst);

@@ -44,7 +44,10 @@ impl WakeBoards {
     /// The portfolio board, parsed again only when its file changed.
     fn portfolio_view(&self) -> Option<Arc<BoardView>> {
         let stamp = self.reader.modified(PORTFOLIO);
-        let mut held = self.portfolio.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self
+            .portfolio
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let (Some(stamp), Some((at, view))) = (stamp, held.as_ref())
             && stamp == *at
         {
