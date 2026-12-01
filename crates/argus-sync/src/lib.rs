@@ -8,6 +8,7 @@ mod failure;
 mod hooks;
 mod portfolio;
 mod posts;
+mod projects;
 mod proofs;
 mod prs;
 mod queue;

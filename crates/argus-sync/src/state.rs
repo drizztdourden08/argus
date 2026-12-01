@@ -11,6 +11,7 @@ use argus_board::Board;
 use argus_core::Config;
 use serde_json::{Value, json};
 
+use crate::projects::ProjectsCache;
 use crate::{Hooks, SyncOptions};
 
 /// Empties `dirty` and `versions`: nothing reads them any more, so every save by the server
@@ -36,6 +37,9 @@ pub(crate) struct State {
     pub stopped: AtomicBool,
     pub portfolio_pending: AtomicBool,
     pub listeners: Mutex<Vec<BoardListener>>,
+    /// Counts what can change the project list: board exports and board events.
+    pub generation: AtomicU64,
+    pub projects: ProjectsCache,
 }
 
 impl State {
@@ -50,6 +54,8 @@ impl State {
             stopped: AtomicBool::new(true),
             portfolio_pending: AtomicBool::new(false),
             listeners: Mutex::new(Vec::new()),
+            generation: AtomicU64::new(0),
+            projects: ProjectsCache::default(),
         }
     }
 
@@ -77,7 +83,17 @@ impl State {
             .cloned()
     }
 
+    /// Reads from the last good board of a key under the lock, without copying the board.
+    pub fn with_board<R>(&self, key: &str, read: impl FnOnce(&Board) -> R) -> Option<R> {
+        self.boards
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key)
+            .map(read)
+    }
+
     pub fn keep_board(&self, key: &str, board: Board) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
         self.boards
             .write()
             .unwrap_or_else(PoisonError::into_inner)
@@ -101,6 +117,7 @@ impl State {
     }
 
     pub fn noticed(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
         *self
             .last_event_at
             .lock()

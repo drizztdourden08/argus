@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use crate::hooks::Hooks;
 use crate::posts::{PostResult, Source};
+use crate::projects::Stamp;
 use crate::proofs::{Proof, ProofSource};
 use crate::prs::PrApplied;
 use crate::state::State;
@@ -147,15 +148,38 @@ impl SyncService {
 
     fn registry(&self) -> Value {
         self.state
-            .board(PORTFOLIO)
-            .map(|p| p["projects"].clone())
+            .with_board(PORTFOLIO, |p| p["projects"].clone())
             .filter(Value::is_object)
             .unwrap_or_else(|| json!({}))
     }
 
-    /// Every project: the registry plus the boards found, retired ones left out.
+    fn projects_stamp(&self) -> Stamp {
+        Stamp {
+            generation: self.state.generation.load(Ordering::SeqCst),
+            table: std::fs::metadata(self.state.coord_home().join("boards.json"))
+                .and_then(|m| m.modified())
+                .ok(),
+            roots: self
+                .state
+                .opts
+                .config
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .project_roots
+                .clone(),
+        }
+    }
+
+    /// Every project: the registry plus the boards found, retired ones left out. Kept until a
+    /// board is exported or touched, `boards.json` changes or the roots move.
     #[must_use]
     pub fn projects(&self) -> Vec<ProjectRow> {
+        self.state
+            .projects
+            .rows(self.projects_stamp(), || self.build_projects())
+    }
+
+    fn build_projects(&self) -> Vec<ProjectRow> {
         let reg = self.registry();
         let mut keys = project_keys(self.state.coord_home(), &json!({ "projects": reg }));
         keys.extend(self.board_keys());
@@ -165,12 +189,14 @@ impl SyncService {
         keys.into_iter()
             .filter(|k| reg[k]["retired"] != json!(true))
             .map(|key| {
-                let board = self.state.board(&key);
+                let board_name = self
+                    .state
+                    .with_board(&key, |b| b["name"].as_str().map(str::to_owned));
                 ProjectRow {
                     name: display_name(
                         self.state.coord_home(),
                         &key,
-                        board.as_ref().and_then(|b| b["name"].as_str()),
+                        board_name.as_ref().and_then(Option::as_deref),
                         reg[&key]["name"].as_str(),
                     ),
                     root: config
@@ -178,7 +204,7 @@ impl SyncService {
                         .get(&key)
                         .cloned()
                         .or_else(|| reg[&key]["root"].as_str().map(str::to_owned)),
-                    has_board: board.is_some()
+                    has_board: board_name.is_some()
                         || board_path(self.state.coord_home(), &key).exists(),
                     url: format!("/p/{key}/"),
                     key,

@@ -138,6 +138,20 @@ impl State {
         })
     }
 
+    /// [`Self::export_board`] on a blocking thread: the doc build and the SQLite replace must
+    /// not hold an async worker. The project list is rebuilt on its next read.
+    async fn export_blocking(
+        self: &Arc<Self>,
+        key: &str,
+        board: Board,
+    ) -> Result<Exported, ApiError> {
+        let me = Arc::clone(self);
+        let key = key.to_owned();
+        tokio::task::spawn_blocking(move || me.export_board(&key, board))
+            .await
+            .map_err(|_| ApiError::internal())?
+    }
+
     /// Reads the board file and exports it. A board that cannot be read keeps its last good
     /// docs; the error is counted and the read retried a little later.
     pub async fn refresh(self: &Arc<Self>, key: &str) -> Result<Option<Exported>, ApiError> {
@@ -145,7 +159,9 @@ impl State {
             return Ok(None);
         }
         match read_board_file(self.coord_home(), key).await {
-            Ok(Some(board)) if !self.stopped() => self.export_board(key, board).map(Some),
+            Ok(Some(board)) if !self.stopped() => {
+                self.export_blocking(key, board).await.map(Some)
+            }
             Ok(_) => Ok(None),
             Err(e) => {
                 self.errors.fetch_add(1, Ordering::SeqCst);
