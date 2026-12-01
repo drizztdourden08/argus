@@ -85,6 +85,7 @@ dependencies = [
  "argus-wake",
  "clap",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "tokio",
  "tokio-util",

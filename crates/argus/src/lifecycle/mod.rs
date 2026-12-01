@@ -12,6 +12,7 @@ mod open;
 mod serve;
 pub(crate) mod spawn;
 pub(crate) mod start;
+mod starting;
 mod status;
 mod stop;
 mod tray_line;

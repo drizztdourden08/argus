@@ -29,6 +29,8 @@ pub struct PidRecord {
     pub port: u16,
     /// The instance id.
     pub instance: String,
+    /// When the server started, as written (RFC 3339), or empty.
+    pub started_at: String,
 }
 
 /// The pid file, when it is readable.
@@ -39,6 +41,7 @@ pub fn read_pid_file(file: &Path) -> Option<PidRecord> {
         pid: u32::try_from(v["pid"].as_u64()?).ok()?,
         port: u16::try_from(v["port"].as_u64().unwrap_or(0)).ok()?,
         instance: v["instance"].as_str().unwrap_or_default().to_owned(),
+        started_at: v["startedAt"].as_str().unwrap_or_default().to_owned(),
     })
 }
 

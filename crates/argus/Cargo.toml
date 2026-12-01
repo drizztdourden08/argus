@@ -23,6 +23,7 @@ argus-server = { path = "../argus-server" }
 argus-wake = { path = "../argus-wake" }
 clap = { version = "4", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = "0.7"
 

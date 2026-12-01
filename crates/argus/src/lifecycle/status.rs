@@ -1,10 +1,11 @@
-//! `argus status [--json]`: health, pid, port and runs; exit 1 when the server is down.
+//! `argus status [--json]`: health, pid, port and runs; exit 1 when the server is down (a booting one is not down).
 
 use argus_core::Paths;
 use argus_core::clock::{now_ms, parse_ms};
 use serde_json::{Map, Value, json};
 
 use super::live::up;
+use super::starting::{line, starting};
 use super::tray_line;
 
 /// The JSON of a running server (`impl` is `node` for the Node dashboard): the health answer with the pid and the address in front.
@@ -57,7 +58,7 @@ fn print_running(label: &str, base: &str, pid: &str, health: &Value, tray: &Valu
     }
 }
 
-/// Prints the state of the server and answers 0 for a running one, 1 for none.
+/// Prints the state of the server and answers 0 for a running or starting one, 1 for none.
 ///
 /// # Errors
 ///
@@ -65,6 +66,17 @@ fn print_running(label: &str, base: &str, pid: &str, health: &Value, tray: &Valu
 pub async fn status(paths: &Paths, json: bool) -> Result<u8, String> {
     let tray = tray_line::info(paths);
     let Some(running) = up(paths).await else {
+        if let Some(booting) = starting(paths) {
+            if json {
+                println!(
+                    "{}",
+                    json!({ "running": false, "starting": true, "pid": booting.pid, "upSeconds": booting.up_seconds })
+                );
+            } else {
+                println!("{}", line(&booting));
+            }
+            return Ok(0);
+        }
         if json {
             println!("{}", json!({ "running": false }));
         } else {

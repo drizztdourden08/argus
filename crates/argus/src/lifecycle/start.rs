@@ -15,6 +15,7 @@ use argus_core::launch;
 
 use super::live::{Up, up};
 use super::spawn;
+use super::starting::{line, starting};
 
 /// How long `start` waits for the server by default.
 pub const START_WAIT: Duration = Duration::from_secs(8);
@@ -84,6 +85,12 @@ pub async fn start(paths: &Paths, options: &Options) -> Result<u8, String> {
                 live.at.pid_text()
             );
             println!("{line}");
+        }
+        return Ok(0);
+    }
+    if let Some(booting) = starting(paths) {
+        if !options.quiet {
+            println!("{}", line(&booting));
         }
         return Ok(0);
     }
