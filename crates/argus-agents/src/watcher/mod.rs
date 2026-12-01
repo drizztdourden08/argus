@@ -91,10 +91,7 @@ impl AgentWatcher {
         let mut states = self.lock();
         let mut seen = HashSet::new();
         for project in self.ports.store.projects() {
-            let Some(board) = self.ports.store.snapshot(&project) else {
-                continue;
-            };
-            for agent in &board.agents {
+            for agent in &self.ports.store.transcript_agents(&project) {
                 self.poll_agent(&mut states, &project, agent, now, &mut seen);
             }
         }

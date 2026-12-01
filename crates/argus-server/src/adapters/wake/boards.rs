@@ -3,13 +3,15 @@
 //! of sub-agents.
 
 use std::collections::HashMap;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::SystemTime;
 
 use argus_agents::AgentWatcher;
 use argus_board::Board;
 use argus_core::ids::PORTFOLIO;
 use argus_wake::board::BoardView;
 use argus_wake::source::{AgentLive, BoardSource};
+use serde::Deserialize;
 
 use crate::boards::BoardReader;
 
@@ -18,12 +20,13 @@ pub struct WakeBoards {
     overlord: String,
     reader: BoardReader,
     kept: RwLock<HashMap<String, Arc<BoardView>>>,
+    portfolio: Mutex<Option<(SystemTime, Arc<BoardView>)>>,
 }
 
 /// A board as the wake logic sees it.
 #[must_use]
 pub fn view_of(board: &Board) -> Arc<BoardView> {
-    Arc::new(BoardView::from_json(board.clone()))
+    Arc::new(BoardView::deserialize(board).unwrap_or_default())
 }
 
 impl WakeBoards {
@@ -34,7 +37,22 @@ impl WakeBoards {
             overlord,
             reader,
             kept: RwLock::new(HashMap::new()),
+            portfolio: Mutex::new(None),
         }
+    }
+
+    /// The portfolio board, parsed again only when its file changed.
+    fn portfolio_view(&self) -> Option<Arc<BoardView>> {
+        let stamp = self.reader.modified(PORTFOLIO);
+        let mut held = self.portfolio.lock().unwrap_or_else(PoisonError::into_inner);
+        if let (Some(stamp), Some((at, view))) = (stamp, held.as_ref())
+            && stamp == *at
+        {
+            return Some(Arc::clone(view));
+        }
+        let view = view_of(&self.reader.fresh(PORTFOLIO)?);
+        *held = stamp.map(|at| (at, Arc::clone(&view)));
+        Some(view)
     }
 
     /// Reads the board of a key again, as just exported.
@@ -64,10 +82,10 @@ impl BoardSource for WakeBoards {
     }
 
     /// The portfolio board holds the dependency ledger. The sync service announces no export of
-    /// it, so a kept copy would never refresh: it is read from the file each time.
+    /// it, so its file time is looked at on each read and the copy is parsed again only when it moved.
     fn board(&self, scope: &str) -> Option<Arc<BoardView>> {
         if scope == PORTFOLIO {
-            return self.reader.fresh(scope).map(|b| view_of(&b));
+            return self.portfolio_view();
         }
         let kept = self.kept.read().unwrap_or_else(PoisonError::into_inner);
         if let Some(view) = kept.get(scope) {

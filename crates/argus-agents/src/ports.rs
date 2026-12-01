@@ -4,7 +4,7 @@
 use crate::board::Board;
 use crate::error::AgentsError;
 use crate::fs::FileSystem;
-use crate::record::Record;
+use crate::record::{Record, filled};
 use argus_core::clock::Clock;
 use std::sync::Arc;
 
@@ -16,6 +16,16 @@ pub trait BoardStore: Send + Sync {
     fn projects(&self) -> Vec<String>;
     /// The exported mirror of a board, the cheap place to look first.
     fn snapshot(&self, key: &str) -> Option<Board>;
+    /// The agents of a board that name a transcript file, the only ones the watcher follows. An
+    /// implementation may build them without copying the rest of the board.
+    fn transcript_agents(&self, key: &str) -> Vec<Record> {
+        let board = self.snapshot(key).unwrap_or_default();
+        board
+            .agents
+            .into_iter()
+            .filter(|a| filled(a, "transcriptFile").is_some())
+            .collect()
+    }
     /// Runs `change` on the board under its lock and saves it. The implementation loads the file,
     /// calls `change` once, writes the agents it changed back by id and lets the sync service
     /// export the result like any other write.

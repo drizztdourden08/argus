@@ -5,11 +5,19 @@ use crate::ports::Sampler;
 use crate::types::{ProcRow, Sample};
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 /// Reads the process table through the operating system.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemSampler;
+
+/// The one `System` every sample reuses: a process that lives on keeps its name, exe and command
+/// line, so only the first sight of it pays for reading them.
+fn shared() -> &'static Mutex<System> {
+    static SYSTEM: OnceLock<Mutex<System>> = OnceLock::new();
+    SYSTEM.get_or_init(|| Mutex::new(System::new()))
+}
 
 fn lossy(text: &OsStr) -> String {
     text.to_string_lossy().into_owned()
@@ -49,12 +57,12 @@ pub fn platform_name() -> String {
 
 impl Sampler for SystemSampler {
     fn sample(&self) -> Result<Sample, String> {
-        let mut system = System::new();
+        let mut system = shared().lock().unwrap_or_else(PoisonError::into_inner);
         let kind = ProcessRefreshKind::nothing()
             .with_memory()
             .with_cpu()
-            .with_exe(UpdateKind::Always)
-            .with_cmd(UpdateKind::Always);
+            .with_exe(UpdateKind::OnlyIfNotSet)
+            .with_cmd(UpdateKind::OnlyIfNotSet);
         system.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
         let at = now_ms();
         let procs: Vec<ProcRow> = system.processes().values().map(row_of).collect();
