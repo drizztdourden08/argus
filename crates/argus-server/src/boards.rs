@@ -3,10 +3,11 @@
 use argus_core::lead::LEAD_ROLE;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use argus_board::Board;
 use argus_board::roles;
-use argus_board::store::read_board;
+use argus_board::store::{board_path, read_board};
 use argus_core::boards::Role;
 use argus_sync::{ProjectRow, SyncService};
 
@@ -41,6 +42,13 @@ impl BoardReader {
             .ok()
             .flatten()
             .or_else(|| self.sync.as_ref().and_then(|s| s.board(key)))
+    }
+
+    /// When the board file of a key last changed, when there is one.
+    #[must_use]
+    pub fn modified(&self, key: &str) -> Option<SystemTime> {
+        let file = board_path(&self.coord_home, key);
+        std::fs::metadata(file).and_then(|m| m.modified()).ok()
     }
 
     /// The projects the sync service knows; none without it.

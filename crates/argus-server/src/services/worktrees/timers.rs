@@ -17,7 +17,7 @@ use super::config::Timing;
 use super::publish::{publish, publish_derived, publish_scratch};
 use crate::Services;
 
-const PUMP_EVERY: Duration = Duration::from_millis(200);
+const PUMP_EVERY: Duration = Duration::from_millis(2000);
 const TASK: &str = "worktrees";
 
 /// The projects that have a board.
@@ -86,6 +86,18 @@ async fn live_loop(svc: Arc<Services>, service: Arc<WorktreeService>) {
     }
 }
 
+/// The keys whose last scan is at least `more` old, or that were never scanned.
+fn waited(
+    keys: Vec<String>,
+    scanned: &HashMap<String, Instant>,
+    more: Duration,
+    now: Instant,
+) -> Vec<String> {
+    keys.into_iter()
+        .filter(|key| scanned.get(key).is_none_or(|at| now - *at >= more))
+        .collect()
+}
+
 /// What the pump remembers between ticks.
 struct Pump {
     timing: Timing,
@@ -96,7 +108,7 @@ struct Pump {
 }
 
 impl Pump {
-    fn due(&mut self, service: &WorktreeService) -> Vec<String> {
+    fn due(&mut self, service: &WorktreeService, keys: &[String]) -> Vec<String> {
         let now = Instant::now();
         let wait = Duration::from_millis(self.timing.debounce);
         while let Ok(key) = self.asked.try_recv() {
@@ -112,42 +124,44 @@ impl Pump {
             self.debounce.remove(key);
         }
         due.extend(service.take_rescans());
-        due.extend(self.unmeasured(service, now));
+        due.extend(self.unmeasured(service, keys, now));
         due.sort();
         due.dedup();
         due
     }
 
     /// Projects with leftovers the last scan had no time to measure, once `more_ms` has passed.
-    fn unmeasured(&self, service: &WorktreeService, now: Instant) -> Vec<String> {
+    fn unmeasured(&self, service: &WorktreeService, keys: &[String], now: Instant) -> Vec<String> {
         let more = Duration::from_millis(self.timing.more);
-        projects(service)
-            .into_iter()
+        let pending: Vec<String> = keys
+            .iter()
             .filter(|key| service.pending_count(key) > 0)
-            .filter(|key| self.scanned.get(key).is_none_or(|at| now - *at >= more))
-            .collect()
+            .cloned()
+            .collect();
+        waited(pending, &self.scanned, more, now)
     }
 
     /// The projects whose deletion jobs or removal requests changed since the last tick.
-    fn moved(&mut self, service: &WorktreeService) -> Vec<String> {
+    fn moved(&mut self, service: &WorktreeService, keys: &[String]) -> Vec<String> {
         let mut moved = Vec::new();
-        for key in projects(service) {
-            let now = json!([service.jobs(&key), service.requests_recent(&key, 20)]).to_string();
-            if self.jobs.get(&key).is_none_or(|before| *before != now) {
+        for key in keys {
+            let now = json!([service.jobs(key), service.requests_recent(key, 20)]).to_string();
+            if self.jobs.get(key).is_none_or(|before| *before != now) {
                 self.jobs.insert(key.clone(), now);
-                moved.push(key);
+                moved.push(key.clone());
             }
         }
         moved
     }
 
     async fn tick(&mut self, svc: &Arc<Services>, service: &Arc<WorktreeService>) {
-        for key in self.due(service) {
+        let keys = projects(service);
+        for key in self.due(service, &keys) {
             self.scanned.insert(key.clone(), Instant::now());
             let service = Arc::clone(service);
             blocking(svc, move |svc| scan(svc, &service, &key)).await;
         }
-        let moved = self.moved(service);
+        let moved = self.moved(service, &keys);
         if !moved.is_empty() {
             let service = Arc::clone(service);
             blocking(svc, move |svc| {
@@ -200,4 +214,26 @@ pub(super) fn start(
 /// Ends the timers.
 pub(super) fn stop(svc: &Services) {
     svc.tasks.abort(TASK);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waited_keeps_unscanned_and_old_keys_only() {
+        let now = Instant::now();
+        let more = Duration::from_secs(5);
+        let mut scanned = HashMap::new();
+        scanned.insert("fresh".to_string(), now);
+        let keys = vec!["fresh".to_string(), "new".to_string()];
+        assert_eq!(waited(keys, &scanned, more, now), ["new"]);
+    }
+
+    #[test]
+    fn waited_returns_nothing_when_nothing_is_pending() {
+        let scanned = HashMap::new();
+        let found = waited(Vec::new(), &scanned, Duration::from_secs(1), Instant::now());
+        assert_eq!(found.len(), 0);
+    }
 }
