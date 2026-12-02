@@ -8,6 +8,9 @@ pub enum BoardError {
     /// The board lock stayed taken by another coord call until the wait ran out.
     #[error("board {0} is locked by another coord call; retry.")]
     Locked(String),
+    /// A server marked the board lock and is gone: its changes are not in the file yet.
+    #[error("board {0} has unsaved server changes; argus start")]
+    ServerUnsaved(String),
     /// The project has no board file and the call may not create one.
     #[error("no board for project \"{0}\". Run `coord board init` first (lead).")]
     Missing(String),

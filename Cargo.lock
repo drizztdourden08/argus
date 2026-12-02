@@ -132,6 +132,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -209,6 +210,7 @@ dependencies = [
 name = "argus-launchers"
 version = "0.2.0"
 dependencies = [
+ "argus-board",
  "argus-core",
  "getrandom 0.3.4",
  "regex",

@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+use argus_board::store::truth;
+
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -49,10 +51,28 @@ fn holds_live_thread(raw: &[u8], sid: &str) -> bool {
     })
 }
 
+fn project_in_truth(truth: &dyn truth::BoardTruth, sid: &str) -> Option<String> {
+    truth.keys().into_iter().find(|key| {
+        let Ok(Some(board)) = truth.read(key) else {
+            return false;
+        };
+        let threads = board.get("threads").and_then(Value::as_object);
+        threads.is_some_and(|t| t.values().any(|th| holds(th, sid)))
+    })
+}
+
+fn holds(thread: &Value, sid: &str) -> bool {
+    thread.get("sessionId").and_then(Value::as_str) == Some(sid)
+        && !thread.get("status").is_some_and(is_ended)
+}
+
 /// The project whose board has a live thread holding this session id. Every board under
 /// `coord_home` is looked at, in directory order; the first that holds it wins.
 #[must_use]
 pub fn project_of_session(coord_home: &Path, sid: &str) -> Option<String> {
+    if let Some(truth) = truth::lookup(coord_home) {
+        return project_in_truth(truth.as_ref(), sid);
+    }
     let dirs = fs::read_dir(coord_home).ok()?;
     let needle = needle(sid);
     for entry in dirs.flatten() {

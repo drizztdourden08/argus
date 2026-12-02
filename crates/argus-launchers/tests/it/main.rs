@@ -1,6 +1,7 @@
 #![allow(clippy::assert_is_empty)]
 
 mod common;
+mod defs_truth;
 mod launcher_items;
 mod launcher_rules;
 mod launcher_runs;

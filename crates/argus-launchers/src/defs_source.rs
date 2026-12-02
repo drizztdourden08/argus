@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use argus_board::store::read_board;
 use serde_json::Value;
 
 use crate::def::{RunDef, defs_from_map};
@@ -32,8 +33,7 @@ impl BoardFileDefs {
     }
 
     fn read_file(&self, key: &str) -> Option<Vec<RunDef>> {
-        let path = self.coord_home.join(key).join("board.json");
-        let board: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+        let board = read_board(&self.coord_home, key).ok()??;
         let defs = board.get("runDefs").and_then(Value::as_object);
         Some(defs.map(defs_from_map).unwrap_or_default())
     }
