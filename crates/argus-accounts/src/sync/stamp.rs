@@ -84,9 +84,7 @@ mod tests {
 
     fn record_path(fx: &Fixture, n: u32) -> PathBuf {
         let name = format!("{}.json", session_id(n));
-        fx.root()
-            .join("claude-code-sessions/a1/o1")
-            .join(name)
+        fx.root().join("claude-code-sessions/a1/o1").join(name)
     }
 
     fn with_one_record() -> Fixture {
