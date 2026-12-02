@@ -22,10 +22,11 @@ pub struct WakeBoards {
     portfolio: Mutex<Option<(SystemTime, Arc<BoardView>)>>,
 }
 
-/// A board as the wake logic sees it.
+/// A board as the wake logic sees it. The view shares the board it is given, so the board is
+/// not copied.
 #[must_use]
-pub fn view_of(board: &Board) -> Arc<BoardView> {
-    Arc::new(BoardView::from_json(board.clone()))
+pub fn view_of(board: &Arc<Board>) -> Arc<BoardView> {
+    Arc::new(BoardView::from_shared(Arc::clone(board)))
 }
 
 impl WakeBoards {

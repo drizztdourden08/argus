@@ -145,7 +145,7 @@ fn worker(notify: Arc<Notify>) -> Option<Sender<Export>> {
 
 fn announce(tx: &Sender<Export>, boards: &BoardReader, key: &str) {
     if let Some(board) = boards.board(key) {
-        let facts = facts_of(key, &board, boards.overlord_board().as_ref());
+        let facts = facts_of(key, &board, boards.overlord_board().as_deref());
         drop(tx.send((key.to_owned(), facts)));
     }
 }

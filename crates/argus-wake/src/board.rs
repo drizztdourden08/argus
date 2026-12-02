@@ -381,9 +381,21 @@ impl BoardView {
         serde_json::from_value(value).unwrap_or_default()
     }
 
-    /// The ids of the messages waiting for a thread.
+    /// A board parsed from a shared copy of its JSON. The view keeps that same copy for
+    /// [`Self::json`], so no second copy of the board is made; anything unreadable reads as empty,
+    /// as with [`Self::from_json`].
     #[must_use]
-    pub fn inbox_ids(&self, thread: &str) -> Vec<String> {
+    pub fn from_shared(raw: Arc<Value>) -> Self {
+        match BoardView::deserialize(&*raw) {
+            Ok(mut view) => {
+                view.raw = raw;
+                view
+            }
+            Err(_) => BoardView::default(),
+        }
+    }
+
+    /// The ids of the messages waiting for a thread.(&self, thread: &str) -> Vec<String> {
         self.inbox
             .get(thread)
             .map(|list| {

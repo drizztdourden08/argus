@@ -45,17 +45,16 @@ fn board_of(root: &Value) -> Board {
     }
 }
 
-/// The agents of a board that name a transcript file, taken out of the board without a copy.
-fn transcript_agents_of(mut root: Value) -> Vec<Record> {
-    let Some(Value::Object(docs)) = root.get_mut("agents").map(Value::take) else {
+/// The agents of a board that name a transcript file; only those records are copied, never the
+/// rest of the shared board.
+fn transcript_agents_of(root: &Value) -> Vec<Record> {
+    let Some(docs) = root.get("agents").and_then(Value::as_object) else {
         return Vec::new();
     };
-    docs.into_iter()
-        .filter_map(|(_, doc)| match doc {
-            Value::Object(record) => Some(record),
-            _ => None,
-        })
+    docs.values()
+        .filter_map(Value::as_object)
         .filter(|record| filled(record, "transcriptFile").is_some())
+        .cloned()
         .collect()
 }
 
@@ -89,7 +88,7 @@ impl BoardStore for AgentBoards {
     fn transcript_agents(&self, key: &str) -> Vec<Record> {
         self.boards
             .board(key)
-            .map(transcript_agents_of)
+            .map(|b| transcript_agents_of(&b))
             .unwrap_or_default()
     }
 
@@ -124,13 +123,13 @@ mod tests {
             },
             "threads": { "T-1": { "id": "T-1" } }
         });
-        let found = transcript_agents_of(root);
+        let found = transcript_agents_of(&root);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0]["id"], "A-1");
     }
 
     #[test]
     fn a_board_without_agents_gives_none() {
-        assert_eq!(transcript_agents_of(json!({})).len(), 0);
+        assert_eq!(transcript_agents_of(&json!({})).len(), 0);
     }
 }

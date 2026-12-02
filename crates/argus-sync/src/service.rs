@@ -221,7 +221,7 @@ impl SyncService {
 
     /// The last good board of a key.
     #[must_use]
-    pub fn board(&self, key: &str) -> Option<Board> {
+    pub fn board(&self, key: &str) -> Option<Arc<Board>> {
         self.state.board(key)
     }
 

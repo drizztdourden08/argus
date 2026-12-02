@@ -30,7 +30,7 @@ pub(crate) type BoardListener = Arc<dyn Fn(&str) + Send + Sync>;
 pub(crate) struct State {
     pub opts: SyncOptions,
     pub hooks: Hooks,
-    pub boards: RwLock<HashMap<String, Board>>,
+    pub boards: RwLock<HashMap<String, Arc<Board>>>,
     pub cards: RwLock<Vec<Value>>,
     pub errors: AtomicU64,
     pub last_event_at: Mutex<Option<String>>,
@@ -75,7 +75,8 @@ impl State {
             .clone()
     }
 
-    pub fn board(&self, key: &str) -> Option<Board> {
+    /// The last good board of a key: a pointer copy of the shared board, never a deep copy.
+    pub fn board(&self, key: &str) -> Option<Arc<Board>> {
         self.boards
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -89,10 +90,10 @@ impl State {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .get(key)
-            .map(read)
+            .map(|b| read(b.as_ref()))
     }
 
-    pub fn keep_board(&self, key: &str, board: Board) {
+    pub fn keep_board(&self, key: &str, board: Arc<Board>) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.boards
             .write()

@@ -74,7 +74,7 @@ impl StaleEnv for StaleHost {
     }
 
     fn board(&self, scope: &str) -> Option<LauncherBoard> {
-        let mut board = self.boards.board(scope)?;
+        let mut board = self.boards.owned(scope)?;
         board.as_object_mut()?.remove("runDefs");
         serde_json::from_value(board).ok()
     }

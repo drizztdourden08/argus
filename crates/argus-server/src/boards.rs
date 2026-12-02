@@ -9,6 +9,7 @@ use argus_board::Board;
 use argus_board::roles;
 use argus_board::store::{board_path, read_board};
 use argus_core::boards::Role;
+use argus_core::counters::{self, Counter};
 use argus_sync::{ProjectRow, SyncService};
 
 const ENDED: [&str; 2] = ["done", "archived"];
@@ -27,20 +28,34 @@ impl BoardReader {
         BoardReader { sync, coord_home }
     }
 
-    /// The board of a key, when there is one that reads.
+    /// The board of a key, when there is one that reads: the sync service's shared copy (a
+    /// pointer copy, no deep clone), else the file read once.
     #[must_use]
-    pub fn board(&self, key: &str) -> Option<Board> {
+    pub fn board(&self, key: &str) -> Option<Arc<Board>> {
         let kept = self.sync.as_ref().and_then(|s| s.board(key));
-        kept.or_else(|| read_board(&self.coord_home, key).ok().flatten())
+        kept.or_else(|| {
+            read_board(&self.coord_home, key)
+                .ok()
+                .flatten()
+                .map(Arc::new)
+        })
+    }
+
+    /// A deep copy of the board of a key, for code that changes or hands on its own copy.
+    #[must_use]
+    pub fn owned(&self, key: &str) -> Option<Board> {
+        counters::bump(Counter::BoardClones);
+        self.board(key).map(|b| Board::clone(&b))
     }
 
     /// The board file of a key as it is on disk now, else the last good copy. For a board that
     /// another writer changed a moment ago and the sync service has not exported yet.
     #[must_use]
-    pub fn fresh(&self, key: &str) -> Option<Board> {
+    pub fn fresh(&self, key: &str) -> Option<Arc<Board>> {
         read_board(&self.coord_home, key)
             .ok()
             .flatten()
+            .map(Arc::new)
             .or_else(|| self.sync.as_ref().and_then(|s| s.board(key)))
     }
 
@@ -65,7 +80,7 @@ impl BoardReader {
 
     /// The Overlord's board.
     #[must_use]
-    pub fn overlord_board(&self) -> Option<Board> {
+    pub fn overlord_board(&self) -> Option<Arc<Board>> {
         self.board(&self.overlord()?)
     }
 

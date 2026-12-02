@@ -75,7 +75,7 @@ fn retry_all(home: &std::path::Path, p: &mut Board) -> Result<Vec<String>, Board
 impl State {
     fn card_with_runs(&self, key: &str, p: &Board) -> Value {
         let board = self.board(key);
-        let mut card = summarize(self.coord_home(), key, p, board.as_ref());
+        let mut card = summarize(self.coord_home(), key, p, board.as_deref());
         let runs = self.opts.runs.as_ref();
         let play = card["master"]["play"].as_str().map(str::to_owned);
         if let (Some(play), Some(master)) =

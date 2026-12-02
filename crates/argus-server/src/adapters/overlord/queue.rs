@@ -2,6 +2,8 @@
 //! the messages held for the child, the approvals nobody answered and the alerts (open notices of its board
 //! and the stall lines). Each part is read from its own source; a missing source gives an empty part.
 
+use std::sync::Arc;
+
 use argus_board::store::read_board;
 use argus_overlord::approvals::Status;
 use argus_overlord::view::{held_rows, notice_rows, stall_row, wake_row};
@@ -60,7 +62,12 @@ fn notices(svc: &Services) -> Vec<Value> {
     let board = svc
         .boards()
         .board(&id)
-        .or_else(|| read_board(&svc.paths.coord_home, &id).ok().flatten());
+        .or_else(|| {
+            read_board(&svc.paths.coord_home, &id)
+                .ok()
+                .flatten()
+                .map(Arc::new)
+        });
     board.map(|b| notice_rows(&b)).unwrap_or_default()
 }
 

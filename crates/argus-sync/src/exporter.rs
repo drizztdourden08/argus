@@ -108,7 +108,12 @@ fn keep_foreign(
 
 impl State {
     /// Exports a board already read or just saved, and keeps it as the last good board.
-    pub fn export_board(self: &Arc<Self>, key: &str, board: Board) -> Result<Exported, ApiError> {
+    pub fn export_board(
+        self: &Arc<Self>,
+        key: &str,
+        board: impl Into<Arc<Board>>,
+    ) -> Result<Exported, ApiError> {
+        let board: Arc<Board> = board.into();
         let project = key != PORTFOLIO;
         counters::bump(Counter::Exports);
         let mut docs = export_docs_at(self.coord_home(), &board, &|p| {

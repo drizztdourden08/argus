@@ -66,7 +66,7 @@ pub(super) async fn listeners(ctx: Ctx) -> Reply {
     Ok(json_reply(200, &to_value(open).unwrap_or_default()))
 }
 
-fn has_thread(board: Option<Board>, thread: &str) -> bool {
+fn has_thread(board: Option<&Board>, thread: &str) -> bool {
     board.is_some_and(|b| b["threads"].get(thread).is_some_and(|t| !t.is_null()))
 }
 
@@ -76,8 +76,8 @@ pub(super) async fn submit(ctx: Ctx) -> Reply {
     let body = ctx.json().await?;
     let home = ctx.svc.paths.coord_home.clone();
     let known = |scope: &str, thread: &str| {
-        has_thread(ctx.svc.boards().board(scope), thread)
-            || has_thread(read_board(&home, scope).ok().flatten(), thread)
+        has_thread(ctx.svc.boards().board(scope).as_deref(), thread)
+            || has_thread(read_board(&home, scope).ok().flatten().as_ref(), thread)
     };
     let input = external_wake(&scope, &body, &known).map_err(|e| refusal(&e))?;
     let (thread, reason) = (input.thread.clone(), input.reason.clone());

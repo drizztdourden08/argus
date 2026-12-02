@@ -125,8 +125,8 @@ pub(super) fn hand_back(svc: &Services, session_id: Option<String>) {
     let back = Handback {
         at: now_iso(),
         session_id,
-        note: board.as_ref().and_then(seat_note),
-        items: board.as_ref().map(open_items).unwrap_or_default(),
+        note: board.as_deref().and_then(seat_note),
+        items: board.as_deref().map(open_items).unwrap_or_default(),
     };
     end_threads(svc, &[SEAT]);
     if let Err(error) = write_file(&handover_file(svc), &handback_text(&back)) {

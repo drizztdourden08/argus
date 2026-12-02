@@ -19,9 +19,9 @@ pub struct AppliedPost {
     /// The post status.
     pub status: String,
     /// The project board after the post (none for a portfolio post).
-    pub board: Option<Board>,
+    pub board: Option<Arc<Board>>,
     /// The project board as the last export left it, before the post.
-    pub before: Option<Board>,
+    pub before: Option<Arc<Board>>,
 }
 
 type OnApplied = Arc<dyn Fn(&AppliedPost) + Send + Sync>;

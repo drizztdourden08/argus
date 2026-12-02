@@ -189,7 +189,7 @@ impl Threads for BoardThreads {
             .filter_map(|p| {
                 let raw = self.boards.board(&p.key)?;
                 let file = handover_file(&self.coord_home, &p.key);
-                working_lead(&p.key, &BoardView::from_json(raw), now, file.as_ref())
+                working_lead(&p.key, &BoardView::from_shared(raw), now, file.as_ref())
             })
             .collect()
     }
@@ -208,7 +208,7 @@ impl Threads for BoardThreads {
     fn agent_loads(&self, board: &str, thread: &str) -> Vec<AgentLoad> {
         self.boards
             .board(board)
-            .map(|raw| live_loads(&BoardView::from_json(raw), thread))
+            .map(|raw| live_loads(&BoardView::from_shared(raw), thread))
             .unwrap_or_default()
     }
 
@@ -222,7 +222,7 @@ impl Threads for BoardThreads {
     }
 
     fn handed_over(&self, board: &str, thread: &str) -> Option<String> {
-        let view = BoardView::from_json(self.boards.board(board)?);
+        let view = BoardView::from_shared(self.boards.board(board)?);
         let (id, lead) = live_lead(&view)?;
         if id != thread {
             return None;

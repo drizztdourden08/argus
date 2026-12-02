@@ -212,11 +212,11 @@ impl State {
         })
         .await;
         let saved = match saved {
-            Ok(b) => b,
+            Ok(b) => Arc::new(b),
             Err(e) => return Err(self.post_failed(&id, e)),
         };
         let stored = saved["entries"].get(&id).cloned();
-        let out = self.export_board(scope, saved.clone())?;
+        let out = self.export_board(scope, Arc::clone(&saved))?;
         let result = result_of(&id, stored.as_ref(), out.seq);
         self.finish_post(&id, &result.status, result.outcome.as_deref());
         self.hooks.applied(&AppliedPost {
