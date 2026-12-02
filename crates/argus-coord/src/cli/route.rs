@@ -126,8 +126,8 @@ pub fn is_hook(argv: &[String]) -> bool {
 /// Whether the server may run the call: every hook but `listen`, and the served groups.
 #[must_use]
 pub fn is_served(argv: &[String]) -> bool {
-    let args = parse_args(argv);
-    let Some((verb, rest)) = args.positional.split_first() else {
+    let parsed = parse_args(argv);
+    let Some((verb, rest)) = parsed.positional.split_first() else {
         return false;
     };
     match module_of(verb) {
