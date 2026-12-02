@@ -73,10 +73,7 @@ impl Hooks {
         f: impl Fn(&str, &mut [DocChange]) + Send + Sync + 'static,
     ) {
         push(&self.overlay, Arc::new(f));
-        let mut touched = self
-            .touched
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut touched = self.touched.write().unwrap_or_else(PoisonError::into_inner);
         for coll in colls {
             if !touched.contains(coll) {
                 touched.push(*coll);

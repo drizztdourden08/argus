@@ -140,7 +140,12 @@ impl State {
             Some(p) if self.same_as(&p, &board) => return self.skip(key, p),
             other => other,
         };
-        let colls = plan(prev.as_ref(), &board, generation, &self.hooks.overlay_colls());
+        let colls = plan(
+            prev.as_ref(),
+            &board,
+            generation,
+            &self.hooks.overlay_colls(),
+        );
         let docs = self.build_docs(key, project, &board, colls.as_deref());
         let audit = audit_due(prev.as_ref()).then(|| self.build_docs(key, project, &board, None));
         let incremental = prev.is_some();

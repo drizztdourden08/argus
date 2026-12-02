@@ -13,11 +13,11 @@ use argus_native::{Notifier, NotifyError, RecordingNotifier, Toast};
 use argus_notify::{BoardFacts, Delivery, Notify, Ports, TrayFallback};
 use argus_sync::BoardDelta;
 
+use super::deltas::{Hit, Seen, Spec, spawn, touches};
 use crate::adapters::activity::ActivityAdapter;
 use crate::adapters::notify::{
     BoardNames, DocStream, LiveConfig, NotifyDocs, TrayBalloon, facts_of,
 };
-use super::deltas::{Hit, Seen, Spec, spawn, touches};
 use crate::boards::BoardReader;
 use crate::{ServeOptions, Services};
 

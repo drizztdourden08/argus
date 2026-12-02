@@ -16,11 +16,11 @@ use argus_wake::source::FileSyncs;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+use super::deltas::{Hit, Seen, Spec, field_moved, spawn, touches};
 use crate::adapters::activity::ActivityAdapter;
 use crate::adapters::wake::{
     SqlFaultStore, SqlWakeStore, WakeBoards, WakeDocs, WatcherLive, applied_of,
 };
-use super::deltas::{Hit, Seen, Spec, spawn, touches};
 use crate::{ServeOptions, Services};
 
 fn deps(svc: &Services, boards: &Arc<WakeBoards>, clock: Arc<dyn Clock>) -> WakeDeps {
@@ -47,19 +47,21 @@ fn link(sync: &SyncService, wake: &SharedWake, stop: &CancellationToken) {
     });
 }
 
-/// The collections whose change the wake service reads. The inbox is not a doc: an ack moves the
-/// thread's doc with it.
-const COLLS: [Coll; 6] = [
+/// The collections whose change the wake service reads. The inbox is not a doc, so a save that
+/// only queued or acked a message is seen by its `inbox` field moving (the Meta doc carries the
+/// delta then, since every save moves `updatedAt`).
+const COLLS: [Coll; 7] = [
     Coll::Threads,
     Coll::Items,
     Coll::Tests,
+    Coll::Actions,
     Coll::Agents,
     Coll::Entries,
     Coll::Deps,
 ];
 
 fn relevant(delta: &BoardDelta) -> bool {
-    delta.key != PORTFOLIO && touches(delta, &COLLS)
+    delta.key != PORTFOLIO && (touches(delta, &COLLS) || field_moved(delta, "inbox"))
 }
 
 /// Hands each board export that changed what the wake service reads to the engine, in order, on
@@ -160,5 +162,9 @@ mod tests {
         assert!(!relevant(&delta_of("alpha", &[Coll::Log, Coll::Meta])));
         assert!(relevant(&delta_of("alpha", &[Coll::Log, Coll::Items])));
         assert!(!relevant(&delta_of(PORTFOLIO, &[Coll::Items])));
+
+        let mut queued = delta_of("alpha", &[Coll::Meta]);
+        queued.board = Arc::new(serde_json::json!({"inbox": {"lead": [{"id": "m1"}]}}));
+        assert!(relevant(&queued));
     }
 }
