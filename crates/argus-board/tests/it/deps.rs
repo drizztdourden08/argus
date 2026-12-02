@@ -6,7 +6,6 @@ use std::fs;
 use std::path::Path;
 
 use crate::common::{alpha, post};
-use argus_board::{Board, BoardError};
 use argus_board::deps::{
     AskRequest, BoardRoster, BoardSource, CancelRequest, CloseRequest, DepError, DepState, Done,
     ListFilter, ReopenRequest, Transition, ask, by_item, cancel, close, list, reconcile,
@@ -15,6 +14,7 @@ use argus_board::deps::{
 use argus_board::portfolio::shape;
 use argus_board::store::{board_path, empty_board, read_board, save_board, with_board};
 use argus_board::sync::export_docs;
+use argus_board::{Board, BoardError};
 use argus_core::Coll;
 use argus_core::clock::{iso_from_ms, now_iso, now_ms};
 use argus_core::fixture::{by_id, doc, thread};
