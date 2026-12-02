@@ -4,7 +4,7 @@
 use crate::board::Board;
 use crate::error::AgentsError;
 use crate::fs::FileSystem;
-use crate::record::{Record, filled};
+use crate::record::{Fields, Record, filled};
 use argus_core::clock::Clock;
 use std::sync::Arc;
 
@@ -17,15 +17,18 @@ pub trait BoardStore: Send + Sync {
     /// The exported mirror of a board, the cheap place to look first.
     fn snapshot(&self, key: &str) -> Option<Board>;
     /// The mirror of a board for a pass that needs only some agents whole: those `whole` accepts
-    /// come as they are, the others cut down to `record::ENDED_KEYS`. An implementation may copy
-    /// less than [`Self::snapshot`] does; the default is the full snapshot.
-    fn view(&self, key: &str, whole: &dyn Fn(&Record) -> bool) -> Option<Board> {
+    /// come as they are in `agents`, the others may stay in `old`, read by field. `whole` gets
+    /// a record, or the brief of an archived agent, which answers only the fields of
+    /// `record::Brief`. An implementation may copy less than [`Self::snapshot`] does; the
+    /// default is the full snapshot.
+    fn view(&self, key: &str, whole: &dyn Fn(&dyn Fields) -> bool) -> Option<Board> {
         let _ = whole;
         self.snapshot(key)
     }
     /// The agents of a board that name a transcript file and that `keep` accepts, the only ones
-    /// the watcher follows. An implementation may build them without copying the rest of the board.
-    fn transcript_agents(&self, key: &str, keep: &dyn Fn(&Record) -> bool) -> Vec<Record> {
+    /// the watcher follows. `keep` reads fields as in [`Self::view`]. An implementation may build
+    /// them without copying the rest of the board.
+    fn transcript_agents(&self, key: &str, keep: &dyn Fn(&dyn Fields) -> bool) -> Vec<Record> {
         let board = self.snapshot(key).unwrap_or_default();
         board
             .agents
@@ -40,6 +43,21 @@ pub trait BoardStore: Send + Sync {
     /// # Errors
     /// The board is locked for too long or cannot be saved.
     fn write(&self, key: &str, change: &mut dyn FnMut(&mut Board)) -> Result<(), AgentsError>;
+    /// [`Self::write`] on a board shaped like [`Self::view`]: only the agents `whole` accepts are
+    /// copied into `agents`, the rest stay in `old` until [`Board::agent_mut_or_old`] takes one.
+    /// The default copies every agent.
+    ///
+    /// # Errors
+    /// As [`Self::write`].
+    fn write_view(
+        &self,
+        key: &str,
+        whole: &dyn Fn(&dyn Fields) -> bool,
+        change: &mut dyn FnMut(&mut Board),
+    ) -> Result<(), AgentsError> {
+        let _ = whole;
+        self.write(key, change)
+    }
 }
 
 /// A wake for a thread, as the wake engine takes it.

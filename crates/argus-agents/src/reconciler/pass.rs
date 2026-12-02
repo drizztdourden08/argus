@@ -6,7 +6,7 @@ use crate::evidence::Env;
 use crate::evidence::session::Session;
 use crate::ports::WakeEvent;
 use crate::record::{
-    LIVE_STATUSES, Patch, Patches, Record, claude_id_of, id_of, is_set, ms_of, text,
+    Fields, LIVE_STATUSES, Patch, Patches, Record, claude_id_of, id_of, is_set, ms_of, text,
 };
 use crate::text::clip;
 use std::collections::{HashMap, HashSet};
@@ -33,6 +33,9 @@ pub(super) struct Pass<'a> {
     pub at: i64,
     pub can_wake: bool,
     pub all: Vec<&'a Record>,
+    /// The old agents of the board that are not archived or deleted, read by field: never open
+    /// nor recently closed, so only the ids, the links and the duplicate groups read them.
+    pub old: Vec<&'a dyn Fields>,
     pub counts: Counts,
     pub patches: Patches,
     pub wakes: Vec<WakeEvent>,
@@ -55,6 +58,11 @@ impl<'a> Pass<'a> {
             .iter()
             .filter(|a| !is_set(a, "archivedAt") && !is_set(a, "deletedAt"))
             .collect();
+        let old = board
+            .old
+            .iter()
+            .filter(|a| !a.flag("archivedAt") && !a.flag("deletedAt"))
+            .collect();
         Self {
             env,
             project,
@@ -62,6 +70,7 @@ impl<'a> Pass<'a> {
             at,
             can_wake,
             all,
+            old,
             counts: Counts::default(),
             patches: Patches::default(),
             wakes: Vec::new(),

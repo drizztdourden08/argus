@@ -173,7 +173,7 @@ impl AgentReaper {
         }
         let mut lines = Vec::new();
         let mut closed = Vec::new();
-        let result = self.ports.store.write(project, &mut |board| {
+        let result = self.ports.store.write_view(project, &has_live_status, &mut |board| {
             for id in &ids {
                 let idle = board
                     .agents

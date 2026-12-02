@@ -159,7 +159,7 @@ pub fn failed(last: &str) -> bool {
 pub fn close_record(agent: &mut Record, last: &str, used: Option<&str>, now_ms: i64) {
     let reaped =
         is_set(agent, "reaped") && !is_set(agent, "archivedAt") && !is_set(agent, "deletedAt");
-    if is_live(agent) || reaped {
+    if is_live(&*agent) || reaped {
         let status = if failed(last) { "failed" } else { "done" };
         agent.insert("status".into(), Value::from(status));
         agent.insert("finishedAt".into(), Value::from(format_iso(now_ms)));

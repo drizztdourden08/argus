@@ -8,7 +8,9 @@ use super::report::Class;
 use crate::config::MINUTE_MS;
 use crate::evidence::session::{Candidate, agent_id_of_path};
 use crate::iso::format_iso;
-use crate::record::{Patch, Record, claude_id_of, filled, is_set, ms_of, text};
+use crate::record::{
+    Patch, Record, claude_id_in, claude_id_of, filled, filled_of, is_set, ms_of, text,
+};
 use crate::text::{clip, overlap, same_model};
 use std::collections::HashSet;
 
@@ -95,6 +97,14 @@ impl<'a> Pass<'a> {
             let from_file = filled(&current, "transcriptFile").and_then(agent_id_of_path);
             claimed.extend(claude_id_of(&current).into_iter().chain(from_file));
         }
+        for agent in self.old.iter().copied() {
+            if agent.text("source") == Some("hook") && !agent.flag("leadBound") {
+                continue;
+            }
+            let from_file = filled_of(agent, "transcriptFile").and_then(agent_id_of_path);
+            let id = claude_id_in(agent).map(str::to_owned);
+            claimed.extend(id.into_iter().chain(from_file));
+        }
         claimed
     }
 
@@ -176,10 +186,9 @@ impl<'a> Pass<'a> {
                 candidate.file.to_string_lossy().into_owned(),
             )
             .with("linkedAt", format_iso(self.at));
-        let taken = self
-            .all
-            .iter()
-            .any(|x| text(x, "hookId") == Some(candidate.id.as_str()));
+        let hook = Some(candidate.id.as_str());
+        let taken = self.all.iter().any(|x| text(x, "hookId") == hook)
+            || self.old.iter().any(|x| x.text("hookId") == hook);
         if !taken {
             linked = linked.with("hookId", candidate.id.as_str());
         }

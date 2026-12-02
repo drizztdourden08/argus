@@ -17,7 +17,7 @@ pub use live::{LastTool, Live, Tokens};
 use crate::config::WatcherOptions;
 use crate::iso::parse_iso;
 use crate::ports::{LiveDocs, Ports};
-use crate::record::{Record, filled, id_of, is_live, ms_of, text};
+use crate::record::{Fields, Record, filled, id_of, is_live, ms_of, text};
 use crate::schedule::Tick;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -91,7 +91,7 @@ impl AgentWatcher {
         let mut states = self.lock();
         let mut seen = HashSet::new();
         for project in self.ports.store.projects() {
-            let keep = |agent: &Record| self.needs_poll(&states, &project, agent, now);
+            let keep = |agent: &dyn Fields| self.needs_poll(&states, &project, agent, now);
             for agent in &self.ports.store.transcript_agents(&project, &keep) {
                 self.poll_agent(&mut states, &project, agent, now, &mut seen);
             }
@@ -132,22 +132,24 @@ impl AgentWatcher {
         &self,
         states: &HashMap<String, Tracked>,
         project: &str,
-        agent: &Record,
+        agent: &dyn Fields,
         now: i64,
     ) -> bool {
-        states.contains_key(&state_key(project, id_of(agent)))
+        let id = agent.text("id").unwrap_or("");
+        states.contains_key(&state_key(project, id))
             || self.wanted(None, agent, is_live(agent), now)
     }
 
-    fn wanted(&self, tracked: Option<&Tracked>, agent: &Record, live: bool, now: i64) -> bool {
+    fn wanted(&self, tracked: Option<&Tracked>, agent: &dyn Fields, live: bool, now: i64) -> bool {
         if live {
             return true;
         }
         if let Some(tracked) = tracked {
             return !tracked.closed;
         }
-        let ended = text(agent, "finishedAt")
-            .or_else(|| text(agent, "updatedAt"))
+        let ended = agent
+            .text("finishedAt")
+            .or_else(|| agent.text("updatedAt"))
             .and_then(parse_iso);
         ended.is_some_and(|ms| now - ms <= self.opts.recent_ms)
     }

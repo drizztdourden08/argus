@@ -5,9 +5,10 @@
 use super::pass::{IDLE_KEYS, ORPHAN_KEYS, Pass};
 use super::report::Class;
 use crate::iso::format_iso;
-use crate::record::{Patch, Record, claude_id_of, filled, id_of, is_set, text};
+use crate::record::{Patch, Record, claude_id_in, claude_id_of, filled, id_of, is_set, text};
 use crate::text::same_model;
 use serde_json::Value;
+use std::collections::HashMap;
 
 const LEAD_FIELDS: [&str; 9] = [
     "name",
@@ -65,22 +66,52 @@ fn lead_fields(keeper: &Record, dup: &Record) -> Patch {
 }
 
 impl<'a> Pass<'a> {
+    /// The records of the board by Claude id, the groups in the order their first record comes.
     fn groups_by_claude_id(&self) -> Vec<(String, Vec<&'a Record>)> {
         let mut groups: Vec<(String, Vec<&'a Record>)> = Vec::new();
+        let mut slots: HashMap<String, usize> = HashMap::new();
         for agent in self.all.iter().copied() {
             let Some(id) = claude_id_of(&self.cur(agent)) else {
                 continue;
             };
-            match groups.iter_mut().find(|(g, _)| *g == id) {
-                Some((_, list)) => list.push(agent),
-                None => groups.push((id, vec![agent])),
+            match slots.get(&id) {
+                Some(&at) => groups[at].1.push(agent),
+                None => {
+                    slots.insert(id.clone(), groups.len());
+                    groups.push((id, vec![agent]));
+                }
             }
         }
         groups
     }
 
+    /// The old agents that share the Claude id of a group with an open record, slim, each with
+    /// the index of its group. Only those can change what [`Self::dedupe`] decides.
+    fn old_members(&self, groups: &[(String, Vec<&Record>)]) -> Vec<(usize, Record)> {
+        let open: HashMap<&str, usize> = groups
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, list))| list.iter().any(|a| Self::is_open(a)))
+            .map(|(at, (id, _))| (id.as_str(), at))
+            .collect();
+        if open.is_empty() {
+            return Vec::new();
+        }
+        self.old
+            .iter()
+            .filter_map(|agent| {
+                let at = *open.get(claude_id_in(*agent)?)?;
+                Some((at, self.board.old.slim(agent.text("id")?)?))
+            })
+            .collect()
+    }
+
     pub(super) fn dedupe(&mut self) {
-        for (id, mut records) in self.groups_by_claude_id() {
+        let groups = self.groups_by_claude_id();
+        let old = self.old_members(&groups);
+        for (at, (id, held)) in groups.into_iter().enumerate() {
+            let mut records: Vec<&Record> = held;
+            records.extend(old.iter().filter(|(g, _)| *g == at).map(|(_, r)| r));
             if records.len() < 2 || !records.iter().any(|a| Self::is_open(a)) {
                 continue;
             }

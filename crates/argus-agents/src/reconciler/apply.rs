@@ -8,10 +8,11 @@ use serde_json::Value;
 const ACTOR: &str = "dashboard";
 
 /// Applies every patch to its record and stamps it `dashboard`. A record that is flagged as an
-/// orphan keeps the revision it was left at, so a later update by anyone else is seen.
+/// orphan keeps the revision it was left at, so a later update by anyone else is seen. A patched
+/// old record is taken whole into the board's agents first.
 pub(super) fn apply_patches(board: &mut Board, patches: &Patches, now_ms: i64) {
     for (id, patch) in patches.iter() {
-        let Some(agent) = board.agent_mut(id) else {
+        let Some(agent) = board.agent_mut_or_old(id) else {
             continue;
         };
         patch.apply_to(agent);

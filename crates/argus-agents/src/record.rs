@@ -60,23 +60,66 @@ pub fn claude_id_of(record: &Record) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// What a filter reads of an agent: a whole or slim record, or the [`Brief`] of an archived one.
+/// A brief answers only the fields it keeps, every one a filter of the store reads.
+pub trait Fields {
+    /// The text of a string field.
+    fn text(&self, key: &str) -> Option<&str>;
+    /// Whether a field is present and truthy.
+    fn flag(&self, key: &str) -> bool;
+}
+
+impl Fields for Record {
+    fn text(&self, key: &str) -> Option<&str> {
+        text(self, key)
+    }
+
+    fn flag(&self, key: &str) -> bool {
+        is_set(self, key)
+    }
+}
+
+impl Fields for Brief {
+    fn text(&self, key: &str) -> Option<&str> {
+        Brief::text(self, key)
+    }
+
+    fn flag(&self, key: &str) -> bool {
+        self.is_set(key)
+    }
+}
+
+/// The text of a string field that is not empty, of any [`Fields`].
+#[must_use]
+pub fn filled_of<'a>(agent: &'a dyn Fields, key: &str) -> Option<&'a str> {
+    agent.text(key).filter(|s| !s.is_empty())
+}
+
+/// [`claude_id_of`] for any [`Fields`].
+#[must_use]
+pub fn claude_id_in(agent: &dyn Fields) -> Option<&str> {
+    filled_of(agent, "claudeId").or_else(|| filled_of(agent, "hookId"))
+}
+
 /// Whether the status is a live one, whatever else the record says.
 #[must_use]
-pub fn has_live_status(record: &Record) -> bool {
-    text(record, "status").is_some_and(|s| LIVE_STATUSES.contains(&s))
+pub fn has_live_status(record: &dyn Fields) -> bool {
+    record
+        .text("status")
+        .is_some_and(|s| LIVE_STATUSES.contains(&s))
 }
 
 /// Whether a reconcile pass at `at` needs the whole record: it runs, or it was closed `done` or
 /// `stopped` within `reopen_ms`, so the pass may reopen it. Any other record is only read for
 /// the fields of [`ENDED_KEYS`].
 #[must_use]
-pub fn needs_whole(record: &Record, at: i64, reopen_ms: i64) -> bool {
-    let closed = matches!(text(record, "status"), Some("done" | "stopped"));
-    has_live_status(record)
-        || (closed && at - ms_of(record, "finishedAt").unwrap_or(0) <= reopen_ms)
+pub fn needs_whole(record: &dyn Fields, at: i64, reopen_ms: i64) -> bool {
+    let closed = matches!(record.text("status"), Some("done" | "stopped"));
+    let finished = record.text("finishedAt").and_then(parse_iso).unwrap_or(0);
+    has_live_status(record) || (closed && at - finished <= reopen_ms)
 }
 
-pub use argus_board::agent_archive::ENDED_KEYS;
+pub use argus_board::agent_archive::{Brief, ENDED_KEYS};
 
 /// The record cut down to [`ENDED_KEYS`].
 #[must_use]
@@ -89,10 +132,8 @@ pub fn slim(record: &Record) -> Record {
 
 /// Whether the agent counts as running: a live status that is not archived or deleted.
 #[must_use]
-pub fn is_live(record: &Record) -> bool {
-    text(record, "status").is_some_and(|s| LIVE_STATUSES.contains(&s))
-        && !is_set(record, "archivedAt")
-        && !is_set(record, "deletedAt")
+pub fn is_live(record: &dyn Fields) -> bool {
+    has_live_status(record) && !record.flag("archivedAt") && !record.flag("deletedAt")
 }
 
 /// Records one change the way the board does: the revision, who and when.

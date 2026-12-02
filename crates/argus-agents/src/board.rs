@@ -1,5 +1,6 @@
 //! The part of a project board these services look at: its agents and its threads.
 
+use crate::old::OldAgents;
 use crate::record::{Record, id_of, is_set, text};
 use argus_core::lead::LEAD_ROLE;
 use serde_json::{Map, Value};
@@ -13,6 +14,9 @@ pub struct Board {
     pub threads: Vec<Record>,
     /// The `items` collection; only a write fills it, a snapshot leaves it empty.
     pub items: Vec<Record>,
+    /// The agents a view left out of `agents`: they ended long ago and a pass reads them only by
+    /// field. Empty for a board read whole.
+    pub old: OldAgents,
 }
 
 /// Whether a thread has ended.
@@ -31,6 +35,21 @@ impl Board {
     /// The agent with this id, for writing.
     pub fn agent_mut(&mut self, id: &str) -> Option<&mut Record> {
         self.agents.iter_mut().find(|a| id_of(a) == id)
+    }
+
+    /// The agent with this id, for writing; an old one is copied whole into `agents` first.
+    pub fn agent_mut_or_old(&mut self, id: &str) -> Option<&mut Record> {
+        if self.agents.iter().all(|a| id_of(a) != id) {
+            let whole = self.old.take_whole(id)?;
+            self.agents.push(whole);
+        }
+        self.agent_mut(id)
+    }
+
+    /// Whether the board has any agent, in `agents` or among the old ones.
+    #[must_use]
+    pub fn has_agents(&self) -> bool {
+        !self.agents.is_empty() || !self.old.is_empty()
     }
 
     /// The item with this id, for writing.

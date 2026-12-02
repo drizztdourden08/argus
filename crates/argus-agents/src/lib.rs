@@ -22,6 +22,7 @@ pub mod holds;
 pub mod hook_logic;
 pub mod iso;
 pub mod model_rules;
+pub mod old;
 pub mod ports;
 pub mod reaper;
 pub mod reconciler;

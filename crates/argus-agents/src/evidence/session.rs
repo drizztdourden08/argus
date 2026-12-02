@@ -6,7 +6,7 @@
 use super::Env;
 use crate::board::Board;
 use crate::fs::FileSystem;
-use crate::record::{Record, filled, text};
+use crate::record::{Record, filled, filled_of, text};
 use serde_json::Value;
 use std::cell::OnceCell;
 use std::collections::HashSet;
@@ -111,11 +111,18 @@ fn folder_of_transcript(file: &str, sid: &str) -> Option<String> {
 
 fn guesses(env: &Env, board: &Board, thread: &Record, sid: &str) -> Vec<PathBuf> {
     let thread_id = text(thread, "id");
-    let mut out: Vec<PathBuf> = board
+    let held = board
         .agents
         .iter()
         .filter(|a| text(a, "thread") == thread_id)
-        .filter_map(|a| filled(a, "transcriptFile"))
+        .filter_map(|a| filled(a, "transcriptFile"));
+    let old = board
+        .old
+        .iter()
+        .filter(|a| a.text("thread") == thread_id)
+        .filter_map(|a| filled_of(a, "transcriptFile"));
+    let mut out: Vec<PathBuf> = held
+        .chain(old)
         .filter_map(|file| folder_of_transcript(file, sid))
         .map(PathBuf::from)
         .collect();

@@ -10,7 +10,7 @@ use crate::error::AgentsError;
 use crate::evidence::Env;
 use crate::iso::format_iso;
 use crate::ports::{ActivityLine, Ports, WakeEvent};
-use crate::record::{Record, needs_whole};
+use crate::record::{Fields, needs_whole};
 use crate::schedule::Tick;
 use crate::text::clip;
 use argus_core::lead::LEAD;
@@ -163,17 +163,22 @@ impl AgentReconciler {
         report
     }
 
-    fn reconcile_project(&self, project: &str, at: i64, asleep: bool, run: &mut Run) {
+    /// The evaluation of the mirror of a project, `None` when the board has no agent. The mirror
+    /// is dropped before anything is written.
+    fn evaluate_mirror(&self, project: &str, at: i64, can_wake: bool) -> Option<Outcome> {
         let reopen_ms = self.opts.reopen_ms;
-        let whole = |agent: &Record| needs_whole(agent, at, reopen_ms);
-        let Some(mirror) = self.ports.store.view(project, &whole) else {
+        let whole = |agent: &dyn Fields| needs_whole(agent, at, reopen_ms);
+        let mirror = self.ports.store.view(project, &whole)?;
+        mirror
+            .has_agents()
+            .then(|| self.evaluate(project, &mirror, at, can_wake))
+    }
+
+    fn reconcile_project(&self, project: &str, at: i64, asleep: bool, run: &mut Run) {
+        let can_wake = self.ports.wakes.is_some() && !asleep;
+        let Some(mut outcome) = self.evaluate_mirror(project, at, can_wake) else {
             return;
         };
-        if mirror.agents.is_empty() {
-            return;
-        }
-        let can_wake = self.ports.wakes.is_some() && !asleep;
-        let mut outcome = self.evaluate(project, &mirror, at, can_wake);
         if !outcome.patches.is_empty() && !asleep {
             match self.write_through(project, at) {
                 Ok(written) => outcome = written,
@@ -198,11 +203,14 @@ impl AgentReconciler {
         run.findings.extend(outcome.findings);
     }
 
-    /// Decides again on the board as the lock found it, and writes the decisions.
+    /// Decides again on the board as the lock found it, and writes the decisions. Only the
+    /// agents the pass may change come whole; an old one a decision touches is taken then.
     fn write_through(&self, project: &str, at: i64) -> Result<Outcome, AgentsError> {
         let can_wake = self.ports.wakes.is_some();
+        let reopen_ms = self.opts.reopen_ms;
+        let whole = |agent: &dyn Fields| needs_whole(agent, at, reopen_ms);
         let mut slot = None;
-        self.ports.store.write(project, &mut |board| {
+        self.ports.store.write_view(project, &whole, &mut |board| {
             let outcome = self.evaluate(project, board, at, can_wake);
             apply_patches(board, &outcome.patches, at);
             slot = Some(outcome);

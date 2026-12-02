@@ -4,10 +4,11 @@
 use crate::board::{Board, put_back, records};
 use crate::error::AgentsError;
 use crate::iso::format_iso;
+use crate::old::OldAgents;
 use crate::ports::{ActivityLine, ActivitySink, BoardStore, LiveDocs, WakeEvent, WakeSink};
-use crate::record::Record;
+use crate::record::{Fields, Record};
 use serde_json::{Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -146,15 +147,9 @@ impl JsonBoards {
         locked(&self.mirrors).insert(project.to_owned(), board);
     }
 
-    fn read_board(&self, project: &str) -> Option<(Value, Board)> {
+    fn read_root(&self, project: &str) -> Option<Value> {
         let text = fs::read_to_string(self.path(project)).ok()?;
-        let root: Value = serde_json::from_str(&text).ok()?;
-        let board = Board {
-            agents: records(&root, "agents"),
-            threads: records(&root, "threads"),
-            items: records(&root, "items"),
-        };
-        Some((root, board))
+        serde_json::from_str(&text).ok()
     }
 }
 
@@ -168,21 +163,62 @@ impl BoardStore for JsonBoards {
     }
 
     fn snapshot(&self, project: &str) -> Option<Board> {
+        self.view(project, &|_| true)
+    }
+
+    fn view(&self, project: &str, whole: &dyn Fn(&dyn Fields) -> bool) -> Option<Board> {
         if let Some(mirror) = locked(&self.mirrors).get(project) {
             return Some(mirror.clone());
         }
-        self.read_board(project).map(|(_, board)| board)
+        self.read_root(project).map(|root| split_board(&root, whole))
     }
 
     fn write(&self, project: &str, change: &mut dyn FnMut(&mut Board)) -> Result<(), AgentsError> {
+        self.write_view(project, &|_| true, change)
+    }
+
+    fn write_view(
+        &self,
+        project: &str,
+        whole: &dyn Fn(&dyn Fields) -> bool,
+        change: &mut dyn FnMut(&mut Board),
+    ) -> Result<(), AgentsError> {
         let fail = |why: &str| AgentsError::Board(project.to_owned(), why.to_owned());
-        let (mut root, mut board) = self.read_board(project).ok_or_else(|| fail("unreadable"))?;
+        let mut root = self.read_root(project).ok_or_else(|| fail("unreadable"))?;
+        let mut board = split_board(&root, whole);
         change(&mut board);
         put_back(&mut root, "agents", &board.agents);
         put_back(&mut root, "threads", &board.threads);
         put_back(&mut root, "items", &board.items);
         self.save(project, &root);
         Ok(())
+    }
+}
+
+/// A board file as the server's store lends it: the agents `whole` accepts copied into `agents`,
+/// the others left in the file's collection as the old agents of the board.
+fn split_board(root: &Value, whole: &dyn Fn(&dyn Fields) -> bool) -> Board {
+    let docs = root
+        .get("agents")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut agents = Vec::new();
+    let mut held = HashSet::new();
+    for (id, doc) in &docs {
+        let Some(agent) = doc.as_object() else {
+            continue;
+        };
+        if whole(agent) {
+            agents.push(agent.clone());
+            held.insert(id.clone());
+        }
+    }
+    Board {
+        agents,
+        threads: records(root, "threads"),
+        items: records(root, "items"),
+        old: OldAgents::from_docs(docs, held),
     }
 }
 
