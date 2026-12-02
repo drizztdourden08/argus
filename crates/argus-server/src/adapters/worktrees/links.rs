@@ -3,6 +3,7 @@
 //! outlives the folder.
 
 use argus_board::Board;
+use argus_board::agent_archive::AgentArchive;
 use argus_board::agent_links::items_of;
 use argus_core::clock::parse_ms;
 use argus_worktrees::{AgentFact, Link};
@@ -42,11 +43,16 @@ fn agent_of(id: &str, rec: &Value) -> AgentFact {
     }
 }
 
-/// The sub-agent records of a board.
-pub(super) fn agents_of(board: &Board) -> Vec<AgentFact> {
-    section(board, "agents")
-        .map(|(id, rec)| agent_of(id, rec))
-        .collect()
+/// The sub-agent records of a board: the ones it holds, then the old ended ones of its archive,
+/// which are slim but carry every field a fact reads.
+pub(super) fn agents_of(board: &Board, archive: &AgentArchive) -> Vec<AgentFact> {
+    let held = section(board, "agents").map(|(id, rec)| agent_of(id, rec));
+    let old = archive
+        .slim()
+        .map(|(id, rec)| (id, Value::Object(rec)))
+        .filter(|(_, rec)| rec["deletedAt"].is_null())
+        .map(|(id, rec)| agent_of(id, &rec));
+    held.chain(old).collect()
 }
 
 /// Is the item in progress and assigned to a live thread? Any other open item that names a worktree does not hold it.
@@ -127,7 +133,7 @@ mod tests {
             "agents": {"A-1": {"id": "A-1", "thread": "lead", "status": "working", "claudeId": "a1",
                 "items": ["I-4", "I-5"]}}
         });
-        assert_eq!(agents_of(&board)[0].item.as_deref(), Some("I-4"));
+        assert_eq!(agents_of(&board, &AgentArchive::default())[0].item.as_deref(), Some("I-4"));
     }
 
     #[test]
@@ -172,7 +178,7 @@ mod tests {
             "launchers": {"web": {"cwd": "X:/p/w"}, "old": {"cwd": "X:/p/o", "retiredAt": "2026-10-01T00:00:00.000Z"}},
             "builds": {"b1": {"cwd": "X:/p/b"}, "b2": {"cwd": "X:/p/c", "closedAt": "2026-10-01T00:00:00.000Z"}}
         });
-        let agents = agents_of(&board);
+        let agents = agents_of(&board, &AgentArchive::default());
         assert_eq!(
             (
                 agents[0].claude_id.as_deref(),

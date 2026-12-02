@@ -5,6 +5,7 @@ use argus_core::lead::LEAD_ROLE;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use argus_board::Board;
+use argus_board::agent_archive::AgentArchive;
 use argus_core::clock::parse_ms;
 use argus_worktrees::{
     Answer, BoardFacts, EntryWorktree, ItemFact, Keep, OwnerEntry, Rule, ThreadInfo, WorktreeLink,
@@ -177,8 +178,8 @@ fn worktree_links_of(raw: &Value) -> HashMap<String, WorktreeLink> {
         .collect()
 }
 
-/// The facts of a board.
-pub(super) fn facts_of(board: &Board) -> BoardFacts {
+/// The facts of a board and the archive of its old ended agents.
+pub(super) fn facts_of(board: &Board, archive: &AgentArchive) -> BoardFacts {
     BoardFacts {
         name: text(&board["name"]),
         rules: rules_of(&board["worktreeRules"]),
@@ -186,7 +187,7 @@ pub(super) fn facts_of(board: &Board) -> BoardFacts {
         answers: answers_of(&board["worktreeAnswers"]),
         threads: threads_of(&board["threads"]),
         entries: entries_of(&board["entries"]),
-        agents: agents_of(board),
+        agents: agents_of(board, archive),
         links: links_of(board),
         items: items_of(&board["items"]),
         worktree_links: worktree_links_of(&board["worktreeLinks"]),
@@ -213,7 +214,7 @@ mod tests {
                 "bad": {"by": "lead"}
             }
         });
-        let facts = facts_of(&board);
+        let facts = facts_of(&board, &AgentArchive::default());
         let lanes: Vec<(&str, bool, bool)> = facts
             .items
             .iter()

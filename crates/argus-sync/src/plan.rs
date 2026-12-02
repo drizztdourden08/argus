@@ -41,6 +41,7 @@ mod tests {
         KeyCache {
             hashes: crate::cache::Hashes::new(),
             board: Arc::new(board.clone()),
+            archive: Arc::default(),
             sums: Sums::of(board),
             incremental: 0,
             generation,

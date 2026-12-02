@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use argus_board::Board;
+use argus_board::agent_archive::AgentArchive;
 use argus_board::names::display_name;
 use argus_board::ops::is_pr_kind;
 use argus_board::portfolio::project_keys;
@@ -219,6 +220,13 @@ impl SyncService {
     #[must_use]
     pub fn board(&self, key: &str) -> Option<Arc<Board>> {
         self.state.board(key)
+    }
+
+    /// The last good board of a key with its archive of old ended agents, as one pair. The
+    /// board holds only the live and the lately ended agents; the archive holds the rest.
+    #[must_use]
+    pub fn kept(&self, key: &str) -> Option<(Arc<Board>, Arc<AgentArchive>)> {
+        self.state.kept(key)
     }
 
     /// The run definitions of a project, each with its name.

@@ -60,6 +60,7 @@ pub(crate) fn last_change(board: &BoardView, item: &ItemView) -> i64 {
         .filter(|r| touches(r, id))
         .map(stamp)
         .fold(own, i64::max)
+        .max(board.archived_stamp(id))
 }
 
 /// Is the item waiting on someone else, so that a reminder to its thread would be wrong?

@@ -9,8 +9,9 @@ use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use argus_board::Board;
+use argus_board::agent_archive::{AgentArchive, split};
 use argus_board::sync::{BUILT_COLLECTIONS, PAGE_COLLECTIONS, export_colls_at, export_docs_at};
-use argus_core::clock::now_iso;
+use argus_core::clock::{now_iso, now_ms};
 use argus_core::counters::{self, Counter};
 use argus_core::ids::PORTFOLIO;
 use argus_core::{ApiError, Coll, DocChange, DocOp};
@@ -132,6 +133,39 @@ enum Last {
     Export(Option<KeyCache>, Arc<Board>, Option<Stamp>, Sums),
 }
 
+/// Whether the board an export builds from is the whole one, or the held copy of the export
+/// before with its archive beside it.
+struct Held {
+    whole: bool,
+    archive: Arc<AgentArchive>,
+}
+
+impl Held {
+    /// The board is the held copy when it is the one the last export kept.
+    fn of(prev: Option<&KeyCache>, board: &Arc<Board>) -> Self {
+        match prev.filter(|p| Arc::ptr_eq(&p.board, board)) {
+            Some(p) => Held {
+                whole: false,
+                archive: Arc::clone(&p.archive),
+            },
+            None => Held {
+                whole: true,
+                archive: Arc::default(),
+            },
+        }
+    }
+
+    /// What to keep after the export: a whole board is split, a held copy stays as it is.
+    fn after(self, board: Arc<Board>) -> (Arc<Board>, Arc<AgentArchive>) {
+        if !self.whole {
+            return (board, self.archive);
+        }
+        let owned = Arc::try_unwrap(board).unwrap_or_else(|shared| (*shared).clone());
+        let (held, archive) = split(owned, now_ms());
+        (Arc::new(held), Arc::new(archive))
+    }
+}
+
 impl State {
     /// Exports a board already read or just saved, and keeps it as the last good board.
     pub fn export_board(
@@ -165,10 +199,16 @@ impl State {
             generation,
             &self.hooks.overlay_colls(),
         );
+        let held = Held::of(prev.as_ref(), &board);
         let docs = self.build_docs(key, project, &board, colls.as_deref());
-        let audit = audit_due(prev.as_ref()).then(|| self.build_docs(key, project, &board, None));
+        let audit = audit_due(prev.as_ref()).then(|| self.audit_docs(key, project, &board, &held));
         let incremental = prev.is_some();
-        let d = diff(prev.as_ref().map(|p| &p.hashes), docs, colls.as_deref());
+        let d = diff(
+            prev.as_ref().map(|p| &p.hashes),
+            docs,
+            colls.as_deref(),
+            &held.archive,
+        );
         counters::add(Counter::DocsDiffed, (d.send.len() + d.removed.len()) as u64);
         let count = total(&d.hashes);
         let batch = Batch {
@@ -179,13 +219,15 @@ impl State {
         };
         let applied = self.write(key, project, &board, batch)?;
         counters::add(Counter::DocsWritten, applied.changes.len() as u64);
-        self.keep_board(key, Arc::clone(&board));
+        let (board, archive) = held.after(board);
+        self.keep_board(key, Arc::clone(&board), Arc::clone(&archive));
         let (before, runs) = prev.map_or((None, 0), |p| (Some(p.board), p.incremental + 1));
         self.put_cache(
             key,
             KeyCache {
                 hashes: d.hashes,
                 board: Arc::clone(&board),
+                archive,
                 sums,
                 incremental: runs,
                 generation,
@@ -259,6 +301,17 @@ impl State {
         );
         counters::add(Counter::DocsBuilt, docs.len() as u64);
         docs
+    }
+
+    /// Every doc of the board for the debug audit. A held copy gets its archived agents back
+    /// first, so the audit compares against what the whole board builds.
+    fn audit_docs(&self, key: &str, project: bool, board: &Board, held: &Held) -> Vec<DocChange> {
+        if held.whole {
+            return self.build_docs(key, project, board, None);
+        }
+        let mut whole = board.clone();
+        held.archive.restore_into(&mut whole);
+        self.build_docs(key, project, &whole, None)
     }
 
     /// Tells the portfolio about a project export that changed a doc.

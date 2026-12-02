@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError, RwLock};
 
 use argus_board::Board;
+use argus_board::agent_archive::AgentArchive;
 use argus_core::Config;
 use argus_store::StoreError;
 use serde_json::{Value, json};
@@ -27,11 +28,18 @@ pub(crate) fn clear_marks(b: &mut Board) {
     }
 }
 
+/// The last good board of a key: the parsed copy, and the old ended agents kept apart from it.
+#[derive(Clone)]
+pub(crate) struct Kept {
+    pub board: Arc<Board>,
+    pub archive: Arc<AgentArchive>,
+}
+
 /// The shared state.
 pub(crate) struct State {
     pub opts: SyncOptions,
     pub hooks: Hooks,
-    pub boards: RwLock<HashMap<String, Arc<Board>>>,
+    pub boards: RwLock<HashMap<String, Kept>>,
     pub cards: RwLock<Vec<Value>>,
     pub errors: AtomicU64,
     pub last_event_at: Mutex<Option<String>>,
@@ -91,7 +99,15 @@ impl State {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .get(key)
-            .cloned()
+            .map(|k| Arc::clone(&k.board))
+    }
+
+    /// The last good board of a key with the agents kept apart from it, as one pair: a board
+    /// and an archive read separately could come from two exports.
+    pub fn kept(&self, key: &str) -> Option<(Arc<Board>, Arc<AgentArchive>)> {
+        let boards = self.boards.read().unwrap_or_else(PoisonError::into_inner);
+        let k = boards.get(key)?;
+        Some((Arc::clone(&k.board), Arc::clone(&k.archive)))
     }
 
     /// Reads from the last good board of a key under the lock, without copying the board.
@@ -100,15 +116,15 @@ impl State {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .get(key)
-            .map(|b| read(b.as_ref()))
+            .map(|k| read(k.board.as_ref()))
     }
 
-    pub fn keep_board(&self, key: &str, board: Arc<Board>) {
+    pub fn keep_board(&self, key: &str, board: Arc<Board>, archive: Arc<AgentArchive>) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.boards
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.to_owned(), board);
+            .insert(key.to_owned(), Kept { board, archive });
     }
 
     /// Takes the last export of a key; the export puts it back, updated, when it succeeds.

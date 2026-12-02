@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use argus_agents::board::{put_back, records};
 use argus_agents::record::{Record, filled, id_of, slim};
 use argus_agents::{AgentsError, Board, BoardStore};
+use argus_board::agent_archive::AgentArchive;
 use argus_board::roles;
 use argus_board::store::{LockWait, with_board_async};
 use argus_sync::ScopeQueue;
@@ -56,9 +57,26 @@ fn agents_of(root: &Value, whole: &dyn Fn(&Record) -> bool) -> Vec<Record> {
         .collect()
 }
 
-fn board_of(root: &Value, whole: &dyn Fn(&Record) -> bool) -> Board {
+/// The archived agents: each one whole when `whole` accepts its slim record, else the slim
+/// record cut down to the fields a pass reads from an ended record.
+fn archived_of(archive: &AgentArchive, whole: &dyn Fn(&Record) -> bool) -> Vec<Record> {
+    archive
+        .slim()
+        .map(|(id, record)| {
+            if whole(&record) {
+                archive.whole(id).unwrap_or(record)
+            } else {
+                slim(&record)
+            }
+        })
+        .collect()
+}
+
+fn board_of(root: &Value, archive: &AgentArchive, whole: &dyn Fn(&Record) -> bool) -> Board {
+    let mut agents = agents_of(root, whole);
+    agents.extend(archived_of(archive, whole));
     Board {
-        agents: agents_of(root, whole),
+        agents,
         threads: records(root, "threads"),
         items: Vec::new(),
     }
@@ -66,22 +84,31 @@ fn board_of(root: &Value, whole: &dyn Fn(&Record) -> bool) -> Board {
 
 /// The agents of a board that name a transcript file and that `keep` accepts; only those records
 /// are copied, never the rest of the shared board.
-fn transcript_agents_of(root: &Value, keep: &dyn Fn(&Record) -> bool) -> Vec<Record> {
-    let Some(docs) = root.get("agents").and_then(Value::as_object) else {
-        return Vec::new();
-    };
-    docs.values()
-        .filter_map(Value::as_object)
-        .filter(|record| filled(record, "transcriptFile").is_some() && keep(record))
-        .cloned()
-        .collect()
+fn transcript_agents_of(
+    root: &Value,
+    archive: &AgentArchive,
+    keep: &dyn Fn(&Record) -> bool,
+) -> Vec<Record> {
+    let wanted = |record: &Record| filled(record, "transcriptFile").is_some() && keep(record);
+    let held = root
+        .get("agents")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|docs| docs.values().filter_map(Value::as_object))
+        .filter(|record| wanted(record))
+        .cloned();
+    let old = archive
+        .slim()
+        .filter(|(_, record)| wanted(record))
+        .filter_map(|(id, _)| archive.whole(id));
+    held.chain(old).collect()
 }
 
 /// The board of a write: the items too, which the cheap snapshot leaves out.
 fn write_board_of(root: &Value) -> Board {
     Board {
         items: records(root, "items"),
-        ..board_of(root, &|_| true)
+        ..board_of(root, &AgentArchive::default(), &|_| true)
     }
 }
 
@@ -114,13 +141,14 @@ impl BoardStore for AgentBoards {
     }
 
     fn view(&self, key: &str, whole: &dyn Fn(&Record) -> bool) -> Option<Board> {
-        self.boards.board(key).map(|b| board_of(&b, whole))
+        let (board, archive) = self.boards.board_with_archive(key)?;
+        Some(board_of(&board, &archive, whole))
     }
 
     fn transcript_agents(&self, key: &str, keep: &dyn Fn(&Record) -> bool) -> Vec<Record> {
         self.boards
-            .board(key)
-            .map(|b| transcript_agents_of(&b, keep))
+            .board_with_archive(key)
+            .map(|(board, archive)| transcript_agents_of(&board, &archive, keep))
             .unwrap_or_default()
     }
 
@@ -159,7 +187,7 @@ mod tests {
             },
             "threads": { "T-1": { "id": "T-1" } }
         });
-        let found = transcript_agents_of(&root, &|_| true);
+        let found = transcript_agents_of(&root, &AgentArchive::default(), &|_| true);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0]["id"], "A-1");
     }
@@ -172,7 +200,7 @@ mod tests {
                 "A-2": { "id": "A-2", "transcriptFile": "b.jsonl" }
             }
         });
-        let found = transcript_agents_of(&root, &|a| id_of(a) == "A-2");
+        let found = transcript_agents_of(&root, &AgentArchive::default(), &|a| id_of(a) == "A-2");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0]["id"], "A-2");
     }
@@ -185,16 +213,50 @@ mod tests {
                 "A-2": { "id": "A-2", "status": "working", "result": "kept" }
             }
         });
-        let board = board_of(&root, &|a| a["status"] == "working");
+        let board = board_of(&root, &AgentArchive::default(), &|a| a["status"] == "working");
         let by_id = |id: &str| board.agents.iter().find(|a| id_of(a) == id).unwrap();
         assert_eq!(by_id("A-1").get("result"), None);
         assert_eq!(by_id("A-1")["transcriptFile"], "a");
         assert_eq!(by_id("A-2")["result"], "kept");
     }
 
+    fn archived() -> (Value, AgentArchive) {
+        let root = json!({
+            "agents": {
+                "A-1": { "id": "A-1", "status": "done", "finishedAt": "2020-01-01T00:00:00.000Z",
+                         "transcriptFile": "a", "result": "long", "items": ["I-1"] },
+                "A-2": { "id": "A-2", "status": "working", "transcriptFile": "b" }
+            }
+        });
+        argus_board::agent_archive::split(root, 1_800_000_000_000)
+    }
+
+    #[test]
+    fn an_archived_agent_joins_the_board_slim_and_whole_when_asked() {
+        let (held, archive) = archived();
+        let slimmed = board_of(&held, &archive, &|a| a["status"] == "working");
+        assert_eq!(slimmed.agents.len(), 2);
+        let old = slimmed.agents.iter().find(|a| id_of(a) == "A-1").unwrap();
+        assert_eq!(old.get("result"), None);
+        assert_eq!(old.get("items"), None);
+        assert_eq!(old["transcriptFile"], "a");
+        let all = board_of(&held, &archive, &|_| true);
+        let old = all.agents.iter().find(|a| id_of(a) == "A-1").unwrap();
+        assert_eq!(old["result"], "long");
+    }
+
+    #[test]
+    fn an_archived_agent_with_a_transcript_is_taken_when_the_filter_accepts_it() {
+        let (held, archive) = archived();
+        let found = transcript_agents_of(&held, &archive, &|a| id_of(a) == "A-1");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0]["result"], "long");
+        assert_eq!(transcript_agents_of(&held, &archive, &|_| true).len(), 2);
+    }
+
     #[test]
     fn a_board_without_agents_gives_none() {
-        assert_eq!(transcript_agents_of(&json!({}), &|_| true).len(), 0);
+        assert_eq!(transcript_agents_of(&json!({}), &AgentArchive::default(), &|_| true).len(), 0);
     }
 
     #[test]
