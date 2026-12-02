@@ -4,7 +4,11 @@
 //! homes, a home before the migration) names its boards by folder, so the old keys stand for the
 //! roles there and nowhere else.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use argus_core::boards::{self, BoardId, Role};
 
@@ -34,11 +38,40 @@ pub fn table_id(home: &Path, s: &str) -> Option<BoardId> {
         .flatten()
 }
 
-/// The id of the board that holds `role`: from the table, else (no table) the legacy folder.
+/// What says the table changed: its file time and size.
+type Stamp = (SystemTime, u64);
+
+/// The id each role had when the table last had a given stamp, by home and role.
+type Held = HashMap<(PathBuf, &'static str), (Stamp, Option<String>)>;
+
+static HELD: LazyLock<Mutex<Held>> = LazyLock::new(Mutex::default);
+
+fn table_stamp(home: &Path) -> Option<Stamp> {
+    let meta = fs::metadata(home.join(TABLE)).ok()?;
+    meta.is_file().then_some(())?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+/// The id of a role from the table, read again only when the table file changed.
+fn id_in_table(home: &Path, role: Role, stamp: Stamp) -> Option<String> {
+    let key = (home.to_path_buf(), legacy_key(role));
+    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((at, id)) = held.get(&key)
+        && *at == stamp
+    {
+        return id.clone();
+    }
+    let id = boards::by_role(home, role);
+    held.insert(key, (stamp, id.clone()));
+    id
+}
+
+/// The id of the board that holds `role`: from the table, else (no table) the legacy folder. The
+/// table is parsed again only when its file time or size moved.
 #[must_use]
 pub fn id_of(home: &Path, role: Role) -> Option<String> {
-    if table_present(home) {
-        return boards::by_role(home, role);
+    if let Some(stamp) = table_stamp(home) {
+        return id_in_table(home, role, stamp);
     }
     let key = legacy_key(role);
     home.join(key)
@@ -83,6 +116,22 @@ mod overlord_key_tests {
     fn an_empty_home_gives_the_legacy_key() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(overlord_key(dir.path()), "portfolio");
+    }
+
+    #[test]
+    fn a_changed_table_is_read_again_and_an_unchanged_one_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = |id: &str| {
+            format!(
+                r#"{{"version":1,"state":"active","boards":{{"{id}":
+                {{"name":"Overlord","aliases":[],"role":"overlord"}}}}}}"#
+            )
+        };
+        std::fs::write(dir.path().join("boards.json"), table("bja1s18")).unwrap();
+        assert_eq!(overlord_key(dir.path()), "bja1s18");
+        assert_eq!(overlord_key(dir.path()), "bja1s18");
+        std::fs::write(dir.path().join("boards.json"), table("bk2m9x3q")).unwrap();
+        assert_eq!(overlord_key(dir.path()), "bk2m9x3q");
     }
 
     #[test]
