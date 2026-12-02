@@ -76,34 +76,7 @@ pub fn needs_whole(record: &Record, at: i64, reopen_ms: i64) -> bool {
         || (closed && at - ms_of(record, "finishedAt").unwrap_or(0) <= reopen_ms)
 }
 
-/// The fields the reconcile pass and the evidence read from an ended record that is too old to
-/// reopen: its ids and transcript (the claimed ids, the duplicate groups, the session folders),
-/// the flags that rank it as the keeper of a duplicate group, and the fields a keeper takes over.
-pub const ENDED_KEYS: [&str; 23] = [
-    "id",
-    "status",
-    "thread",
-    "transcriptFile",
-    "claudeId",
-    "hookId",
-    "source",
-    "leadBound",
-    "archivedAt",
-    "deletedAt",
-    "finishedAt",
-    "duplicateOf",
-    "lost",
-    "modelUsed",
-    "name",
-    "task",
-    "model",
-    "modelWhy",
-    "kind",
-    "item",
-    "branch",
-    "worktree",
-    "checkinMin",
-];
+pub use argus_board::agent_archive::ENDED_KEYS;
 
 /// The record cut down to [`ENDED_KEYS`].
 #[must_use]
