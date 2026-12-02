@@ -19,7 +19,7 @@ use argus_store::{Applied, StoreError, Tx};
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 
-use crate::cache::{AUDIT_EVERY, DocKey, KeyCache, MAX_SKIP_AGE, diff, total};
+use crate::cache::{AUDIT_EVERY, DocKey, KeyCache, MAX_SKIP_AGE, Sums, diff, total};
 use crate::delta::BoardDelta;
 use crate::plan::plan;
 use crate::read::{Stamp, Stamped, read_board_known};
@@ -128,8 +128,8 @@ enum Last {
     /// The board did not change and was built recently: nothing to build, write or announce.
     Skip(KeyCache),
     /// Export it: the last export when there was one, the board to export (the copy that export
-    /// kept when the two are equal) and the stamp of its file text.
-    Export(Option<KeyCache>, Arc<Board>, Option<Stamp>),
+    /// kept when the two are equal), the stamp of its file text and its sums.
+    Export(Option<KeyCache>, Arc<Board>, Option<Stamp>, Sums),
 }
 
 impl State {
@@ -155,13 +155,13 @@ impl State {
         let lock = self.export_lock(key);
         let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let generation = self.hooks.overlay_generation();
-        let (prev, board, stamp) = match self.last_export(key, board, stamp, generation) {
+        let (prev, board, stamp, sums) = match self.last_export(key, board, stamp, generation) {
             Last::Skip(p) => return self.skip(key, p),
-            Last::Export(prev, board, stamp) => (prev, board, stamp),
+            Last::Export(prev, board, stamp, sums) => (prev, board, stamp, sums),
         };
         let colls = plan(
             prev.as_ref(),
-            &board,
+            &sums,
             generation,
             &self.hooks.overlay_colls(),
         );
@@ -186,6 +186,7 @@ impl State {
             KeyCache {
                 hashes: d.hashes,
                 board: Arc::clone(&board),
+                sums,
                 incremental: runs,
                 generation,
                 built: Instant::now(),
@@ -268,7 +269,7 @@ impl State {
     }
 
     /// Takes the last export of a key and holds the board against it. A board equal to the one
-    /// that export came from is skipped when that export was built recently and at the overlay
+    /// that export came from (the same copy, the same file text or the same whole-board hash) is skipped when that export was built recently and at the overlay
     /// generation of now (a doc overlay reads more than the board; its owner says when that
     /// changed). Otherwise an equal board is exported as the copy the last export kept, so an
     /// unchanged board is held once however often its file is read, and every listener that
@@ -281,10 +282,17 @@ impl State {
         generation: u64,
     ) -> Last {
         let Some(mut p) = self.take_cache(key) else {
-            return Last::Export(None, board, stamp);
+            let sums = Sums::of(&board);
+            return Last::Export(None, board, stamp, sums);
         };
-        if !Arc::ptr_eq(&p.board, &board) && *p.board != *board {
-            return Last::Export(Some(p), board, stamp);
+        let known = Arc::ptr_eq(&p.board, &board) || (stamp.is_some() && stamp == p.stamp);
+        let sums = if known {
+            p.sums.clone()
+        } else {
+            Sums::of(&board)
+        };
+        if sums != p.sums {
+            return Last::Export(Some(p), board, stamp, sums);
         }
         let stamp = stamp.or(p.stamp);
         if p.generation == generation && p.built.elapsed() < MAX_SKIP_AGE {
@@ -292,7 +300,7 @@ impl State {
             return Last::Skip(p);
         }
         let same = Arc::clone(&p.board);
-        Last::Export(Some(p), same, stamp)
+        Last::Export(Some(p), same, stamp, sums)
     }
 
     /// An export of a board that did not change: nothing is built, written or announced.

@@ -1,5 +1,5 @@
 //! What the last export of a key left in the store: one 64-bit hash per built doc, kept per
-//! collection, the board it came from and the stamp of the file text that board was parsed
+//! collection, the board it came from, a hash per input section of it and the stamp of the file text that board was parsed
 //! from. The next export sends the store only the docs whose hash moved and a delete for each id
 //! the board no longer builds. An export that rebuilt only some collections carries the hashes
 //! of the others over. The store keeps its own hash gate behind this one.
@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use argus_board::Board;
+use argus_board::sync::INPUT_SECTIONS;
 use argus_core::{Coll, DocChange, DocOp};
 use serde_json::Value;
 
@@ -36,6 +37,8 @@ pub(crate) const MAX_SKIP_AGE: Duration = Duration::from_secs(15);
 pub(crate) struct KeyCache {
     pub hashes: Hashes,
     pub board: Arc<Board>,
+    /// What the export decides "changed" by, so it does not need `board` for that.
+    pub sums: Sums,
     pub incremental: u32,
     /// The overlay generation the docs were built at.
     pub generation: u64,
@@ -43,6 +46,47 @@ pub(crate) struct KeyCache {
     /// The stamp of the file text `board` was parsed from (or is equal to); none for a board
     /// that was not read from its file or that reads the clock as it is parsed.
     pub stamp: Option<Stamp>,
+}
+
+/// A 64-bit structural hash of a board: one of the whole board, one per input section (the
+/// sections the collections read, see `INPUT_SECTIONS`). Equal content gives equal sums however
+/// the board is held; a section that is missing has no entry, which is not the same as null.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Sums {
+    whole: u64,
+    sections: HashMap<&'static str, u64>,
+}
+
+impl Sums {
+    /// Walks the board once: each top-level section is hashed once and feeds both the whole
+    /// hash and its own entry.
+    pub(crate) fn of(board: &Board) -> Self {
+        let Some(map) = board.as_object() else {
+            return Sums {
+                whole: hash_doc(board),
+                sections: HashMap::new(),
+            };
+        };
+        let mut whole = DefaultHasher::new();
+        map.len().hash(&mut whole);
+        let mut sections = HashMap::new();
+        for (name, part) in map {
+            let h = hash_doc(part);
+            (name, h).hash(&mut whole);
+            if let Some(known) = INPUT_SECTIONS.iter().find(|n| **n == name.as_str()) {
+                sections.insert(*known, h);
+            }
+        }
+        Sums {
+            whole: whole.finish(),
+            sections,
+        }
+    }
+
+    /// Whether the section differs between the two boards.
+    pub(crate) fn moved(&self, other: &Sums, name: &str) -> bool {
+        self.sections.get(name) != other.sections.get(name)
+    }
 }
 
 /// What an export has to send the store.
@@ -230,6 +274,30 @@ mod tests {
         assert_eq!(d.send.len(), 0);
         assert_eq!(d.removed.len(), 0);
         assert_eq!(total(&d.hashes), 2);
+    }
+
+    fn board(items: &str, threads: u32) -> Board {
+        json!({ "items": { "I-1": { "title": items } }, "threads": { "lead": { "n": threads } } })
+    }
+
+    #[test]
+    fn equal_boards_have_equal_sums_and_a_change_moves_one_section() {
+        let (a, b) = (Arc::new(board("a", 1)), Arc::new(board("a", 1)));
+        assert!(!Arc::ptr_eq(&a, &b));
+        let (sa, sb) = (Sums::of(&a), Sums::of(&b));
+        assert_eq!(sa, sb);
+        let changed = Sums::of(&board("b", 1));
+        assert_ne!(sa, changed);
+        assert!(sa.moved(&changed, "items"));
+        assert!(!sa.moved(&changed, "threads"));
+        assert!(!sa.moved(&changed, "tests"));
+    }
+
+    #[test]
+    fn a_missing_section_is_not_a_null_one() {
+        let (without, with) = (Sums::of(&json!({})), Sums::of(&json!({ "items": null })));
+        assert!(without.moved(&with, "items"));
+        assert_ne!(without, with);
     }
 
     #[test]

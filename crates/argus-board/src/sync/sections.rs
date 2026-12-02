@@ -5,9 +5,6 @@
 //! always rebuilds.
 
 use argus_core::Coll;
-use serde_json::Value;
-
-use crate::Board;
 
 /// Every collection `export_docs_at` builds, in the order it builds them.
 pub const BUILT_COLLECTIONS: [Coll; 16] = [
@@ -63,22 +60,37 @@ fn inputs(coll: Coll) -> Option<&'static [&'static str]> {
     }
 }
 
-/// The section as the board holds it. A missing section and a null one are different values;
-/// both are read as an empty map by the export, but telling them apart only rebuilds more.
-fn part<'a>(board: &'a Board, name: &str) -> Option<&'a Value> {
-    board.get(name)
-}
+/// Every top-level section some collection reads: the sections an export keeps a hash of.
+pub const INPUT_SECTIONS: [&str; 16] = [
+    "items",
+    "tests",
+    "actions",
+    "entries",
+    "agents",
+    "launchers",
+    "worktreeLinks",
+    "threads",
+    "locks",
+    "log",
+    "builds",
+    "prs",
+    "cards",
+    "deps",
+    "boards",
+    "runDefs",
+];
 
-/// The collections to rebuild after the board moved from `old` to `new`: those that have no
-/// pinned inputs and those one of whose input sections is not equal in the two boards.
+/// The collections to rebuild after the board changed: those that have no pinned inputs and
+/// those one of whose input sections `moved` says is not the same as in the board before. A
+/// missing section and a null one are different values; telling them apart only rebuilds more.
 #[must_use]
-pub fn stale_colls(old: &Board, new: &Board) -> Vec<Coll> {
+pub fn stale_colls(moved: impl Fn(&str) -> bool) -> Vec<Coll> {
     BUILT_COLLECTIONS
         .iter()
         .copied()
         .filter(|coll| match inputs(*coll) {
             None => true,
-            Some(names) => names.iter().any(|n| part(old, n) != part(new, n)),
+            Some(names) => names.iter().any(|n| moved(n)),
         })
         .collect()
 }
@@ -88,12 +100,17 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::Board;
+
+    fn stale_between(old: &Board, new: &Board) -> Vec<Coll> {
+        stale_colls(|n| old.get(n) != new.get(n))
+    }
 
     #[test]
     fn a_change_in_items_rebuilds_items_and_not_threads() {
         let old = json!({ "items": { "I-1": { "title": "a" } }, "threads": { "lead": {} } });
         let new = json!({ "items": { "I-1": { "title": "b" } }, "threads": { "lead": {} } });
-        let stale = stale_colls(&old, &new);
+        let stale = stale_between(&old, &new);
         assert!(stale.contains(&Coll::Items));
         assert!(!stale.contains(&Coll::Threads));
         assert!(!stale.contains(&Coll::Tests));
@@ -103,7 +120,7 @@ mod tests {
     fn a_change_in_a_linked_section_rebuilds_the_items_too() {
         let old = json!({ "tests": { "T-1": { "status": "fail" } } });
         let new = json!({ "tests": { "T-1": { "status": "pass" } } });
-        let stale = stale_colls(&old, &new);
+        let stale = stale_between(&old, &new);
         assert!(stale.contains(&Coll::Items));
         assert!(stale.contains(&Coll::Tests));
     }
@@ -111,7 +128,16 @@ mod tests {
     #[test]
     fn meta_and_launchers_always_rebuild() {
         let board = json!({ "items": {} });
-        let stale = stale_colls(&board, &board);
+        let stale = stale_between(&board, &board);
         assert_eq!(stale, vec![Coll::Launchers, Coll::Meta]);
+    }
+
+    #[test]
+    fn every_section_a_collection_reads_is_listed_as_an_input() {
+        for coll in BUILT_COLLECTIONS {
+            for name in inputs(coll).unwrap_or_default() {
+                assert!(INPUT_SECTIONS.contains(name), "{name} is not listed");
+            }
+        }
     }
 }

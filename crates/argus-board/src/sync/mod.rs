@@ -18,7 +18,7 @@ use argus_core::Coll;
 pub use argus_core::op_kinds::OP_KINDS;
 pub use export::{export_colls_at, export_docs, export_docs_at};
 pub use import::{ImportResult, OpCounts, import_entries, import_entries_at};
-pub use sections::{BUILT_COLLECTIONS, stale_colls};
+pub use sections::{BUILT_COLLECTIONS, INPUT_SECTIONS, stale_colls};
 
 /// The collections the page mirrors from a board.
 pub const PAGE_COLLECTIONS: [Coll; 11] = [
