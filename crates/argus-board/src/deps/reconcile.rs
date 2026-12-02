@@ -12,6 +12,7 @@ use super::ledger::{self, Side, Step, dep_in, deps_in, locked_ledger, move_state
 use super::mirror::settle;
 use super::model::{Dep, DepState, Done, Transition};
 use super::sight::{Look, Sight};
+use super::source::{BoardSource, DiskBoards};
 use crate::Board;
 
 const ARGUS: &str = "argus";
@@ -108,14 +109,26 @@ pub(crate) fn reconcile_with(
     home: &Path,
     id: &str,
     by: &str,
+    earlier: Vec<Transition>,
+) -> Result<Done, DepError> {
+    reconcile_in(home, &DiskBoards::new(home), id, by, earlier)
+}
+
+/// [`reconcile_with`] deciding from the boards of `source`. A board is read from the file and
+/// locked only when the decision changes it.
+fn reconcile_in(
+    home: &Path,
+    source: &dyn BoardSource,
+    id: &str,
+    by: &str,
     mut earlier: Vec<Transition>,
 ) -> Result<Done, DepError> {
-    let board = ledger::read(home)?;
+    let board = ledger::read_from(source)?;
     let deps = deps_in(&board);
     let Some(dep) = deps.iter().find(|d| d.id == id).cloned() else {
         return Err(ledger::unknown(id));
     };
-    let sight = Sight::read(home, &board, &deps, &dep)?;
+    let sight = Sight::read(source, &board, &deps, &dep)?;
     let change = change_for(&dep, &sight);
     let after = if change.is_none() {
         dep
@@ -148,11 +161,11 @@ fn watched(dep: &Dep, now: i64) -> bool {
     }
 }
 
-fn run(home: &Path, ids: impl IntoIterator<Item = String>) -> Sweep {
+fn run(home: &Path, source: &dyn BoardSource, ids: impl IntoIterator<Item = String>) -> Sweep {
     let mut out = Sweep::default();
     for id in ids {
-        match reconcile(home, &id) {
-            Ok(moved) => out.transitions.extend(moved),
+        match reconcile_in(home, source, &id, ARGUS, Vec::new()) {
+            Ok(done) => out.transitions.extend(done.transitions),
             Err(e) => out.failed.push((id, e.to_string())),
         }
     }
@@ -160,29 +173,50 @@ fn run(home: &Path, ids: impl IntoIterator<Item = String>) -> Sweep {
 }
 
 /// Reconcile every dependency that is not over: the live ones, and the done ones that could
-/// still be reopened. The server runs it every 5 minutes.
+/// still be reopened.
 ///
 /// # Errors
 /// The ledger cannot be read.
 pub fn sweep(home: &Path) -> Result<Sweep, DepError> {
+    sweep_from(home, &DiskBoards::new(home))
+}
+
+/// [`sweep`] deciding from the boards of `source`: the server runs it every 5 minutes over the
+/// sync service's copies.
+///
+/// # Errors
+/// The ledger cannot be read.
+pub fn sweep_from(home: &Path, source: &dyn BoardSource) -> Result<Sweep, DepError> {
     let now = now_ms();
-    let ids = deps_in(&ledger::read(home)?)
+    let ids = deps_in(&ledger::read_from(source)?)
         .into_iter()
         .filter(|d| watched(d, now))
         .map(|d| d.id);
-    Ok(run(home, ids))
+    Ok(run(home, source, ids))
 }
 
-/// Reconcile the dependencies that have an end on a project: the server runs it when that
-/// board was exported, whoever wrote it.
+/// Reconcile the dependencies that have an end on a project.
 ///
 /// # Errors
 /// The ledger cannot be read.
 pub fn reconcile_board(home: &Path, project: &str) -> Result<Sweep, DepError> {
+    reconcile_board_from(home, &DiskBoards::new(home), project)
+}
+
+/// [`reconcile_board`] deciding from the boards of `source`: the server runs it when that board
+/// was exported, whoever wrote it.
+///
+/// # Errors
+/// The ledger cannot be read.
+pub fn reconcile_board_from(
+    home: &Path,
+    source: &dyn BoardSource,
+    project: &str,
+) -> Result<Sweep, DepError> {
     let now = now_ms();
-    let ids = deps_in(&ledger::read(home)?)
+    let ids = deps_in(&ledger::read_from(source)?)
         .into_iter()
         .filter(|d| watched(d, now) && (d.from.project == project || d.to.project == project))
         .map(|d| d.id);
-    Ok(run(home, ids))
+    Ok(run(home, source, ids))
 }

@@ -1,17 +1,15 @@
 //! What reconcile sees: the item of each end as its board holds it right now.
 
-use std::path::Path;
-
 use argus_core::clock::now_ms;
 use serde_json::Value;
 
 use super::cycle;
 use super::mirror::{entries, entry_of};
 use super::model::{Dep, node};
+use super::source::BoardSource;
 use crate::Board;
 use crate::error::BoardError;
 use crate::json::{doc, nullish, section, truthy};
-use crate::store::read_board;
 
 /// An item as a dependency needs to know it.
 #[derive(Debug, Clone)]
@@ -101,8 +99,13 @@ pub(crate) fn look_in(board: &Board, item: Option<&str>, dep: &str) -> Look {
     }
 }
 
-fn look(home: &Path, project: &str, item: Option<&str>, dep: &str) -> Result<Look, BoardError> {
-    Ok(match read_board(home, project)? {
+fn look(
+    source: &dyn BoardSource,
+    project: &str,
+    item: Option<&str>,
+    dep: &str,
+) -> Result<Look, BoardError> {
+    Ok(match source.board(project)? {
         Some(board) => look_in(&board, item, dep),
         None => Look::NoBoard,
     })
@@ -124,13 +127,13 @@ fn retired(ledger: &Board, project: &str) -> bool {
 impl Sight {
     /// Read both boards. `ledger` is the portfolio board, `deps` its dependencies.
     pub(crate) fn read(
-        home: &Path,
+        source: &dyn BoardSource,
         ledger: &Board,
         deps: &[Dep],
         dep: &Dep,
     ) -> Result<Sight, BoardError> {
-        let requester = look(home, &dep.from.project, dep.from.item.as_deref(), &dep.id)?;
-        let assignee = look(home, &dep.to.project, dep.to.item.as_deref(), &dep.id)?;
+        let requester = look(source, &dep.from.project, dep.from.item.as_deref(), &dep.id)?;
+        let assignee = look(source, &dep.to.project, dep.to.item.as_deref(), &dep.id)?;
         let loops = match (&requester, &assignee) {
             (Look::Item(r), Look::Item(a)) => {
                 let (r, a) = (node(&dep.from.project, &r.id), node(&dep.to.project, &a.id));

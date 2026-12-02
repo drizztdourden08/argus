@@ -44,10 +44,9 @@ fn deps_of(body: &Value) -> Vec<String> {
 }
 
 fn on_board(ctx: &Ctx, key: &str, thread: &str) -> bool {
-    let boards = ctx.svc.boards();
-    boards
+    ctx.svc
+        .boards()
         .board(key)
-        .or_else(|| boards.fresh(key))
         .is_some_and(|b| b["threads"].get(thread).is_some_and(|t| !t.is_null()))
 }
 
