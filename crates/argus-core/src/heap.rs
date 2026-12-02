@@ -3,42 +3,73 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-static LIVE: AtomicU64 = AtomicU64::new(0);
-static PEAK: AtomicU64 = AtomicU64::new(0);
-static ALLOCS: AtomicU64 = AtomicU64::new(0);
+/// Live bytes, their peak since the last read, and the allocation count.
+struct Stats {
+    live: AtomicU64,
+    peak: AtomicU64,
+    allocs: AtomicU64,
+}
+
+impl Stats {
+    const fn new() -> Self {
+        Stats {
+            live: AtomicU64::new(0),
+            peak: AtomicU64::new(0),
+            allocs: AtomicU64::new(0),
+        }
+    }
+
+    fn alloc(&self, size: u64) {
+        self.allocs.fetch_add(1, Ordering::Relaxed);
+        self.grow(size);
+    }
+
+    fn dealloc(&self, size: u64) {
+        self.live.fetch_sub(size, Ordering::Relaxed);
+    }
+
+    fn realloc(&self, old: u64, new: u64) {
+        if new >= old {
+            self.grow(new - old);
+        } else {
+            self.dealloc(old - new);
+        }
+    }
+
+    fn grow(&self, by: u64) {
+        let live = self.live.fetch_add(by, Ordering::Relaxed) + by;
+        self.peak.fetch_max(live, Ordering::Relaxed);
+    }
+
+    fn take(&self) -> (u64, u64, u64) {
+        let live = self.live.load(Ordering::Relaxed);
+        let peak = self.peak.swap(live, Ordering::Relaxed).max(live);
+        (live, peak, self.allocs.load(Ordering::Relaxed))
+    }
+}
+
+static HEAP: Stats = Stats::new();
 
 /// A block of `size` bytes was allocated.
 pub fn record_alloc(size: usize) {
-    ALLOCS.fetch_add(1, Ordering::Relaxed);
-    grow(size as u64);
+    HEAP.alloc(size as u64);
 }
 
 /// A block of `size` bytes was freed.
 pub fn record_dealloc(size: usize) {
-    LIVE.fetch_sub(size as u64, Ordering::Relaxed);
+    HEAP.dealloc(size as u64);
 }
 
 /// A block went from `old` to `new` bytes.
 pub fn record_realloc(old: usize, new: usize) {
-    if new >= old {
-        grow((new - old) as u64);
-    } else {
-        record_dealloc(old - new);
-    }
-}
-
-fn grow(by: u64) {
-    let live = LIVE.fetch_add(by, Ordering::Relaxed) + by;
-    PEAK.fetch_max(live, Ordering::Relaxed);
+    HEAP.realloc(old as u64, new as u64);
 }
 
 /// Live bytes, the peak since the last call (which restarts the peak at the live figure) and
 /// the total allocation count.
 #[must_use]
 pub fn take() -> (u64, u64, u64) {
-    let live = LIVE.load(Ordering::Relaxed);
-    let peak = PEAK.swap(live, Ordering::Relaxed).max(live);
-    (live, peak, ALLOCS.load(Ordering::Relaxed))
+    HEAP.take()
 }
 
 #[cfg(test)]
@@ -47,19 +78,13 @@ mod tests {
 
     #[test]
     fn live_and_peak_follow_the_calls() {
-        let _ = take();
-        let (base, _, allocs) = take();
-        record_alloc(1000);
-        record_realloc(1000, 3000);
-        record_realloc(3000, 500);
-        record_dealloc(100);
-        let (live, peak, after) = take();
-        assert_eq!(live, base + 400);
-        assert_eq!(peak, base + 3000);
-        assert_eq!(after, allocs + 1);
-        record_dealloc(400);
-        let (live, peak, _) = take();
-        assert_eq!(live, base);
-        assert_eq!(peak, base + 400);
+        let stats = Stats::new();
+        stats.alloc(1000);
+        stats.realloc(1000, 3000);
+        stats.realloc(3000, 500);
+        stats.dealloc(100);
+        assert_eq!(stats.take(), (400, 3000, 1));
+        stats.dealloc(400);
+        assert_eq!(stats.take(), (0, 400, 1));
     }
 }
