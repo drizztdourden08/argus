@@ -10,6 +10,7 @@ import { createFakeSources } from '../helpers/fake-source';
 import { renderAt } from '../helpers/render-at';
 import { ago, MIN, replay, versionDoc } from './helpers/fixtures';
 import { stubRemote } from './helpers/stub-remote';
+import { feed } from '../overview/helpers/feed';
 
 cleanAfterEach();
 
@@ -25,21 +26,23 @@ const CHANNELS = [
   { channel: 'beta', latest: '1.3.0-beta.1', versions: [versionDoc('1.3.0-beta.1', { notesUrl: null, assets: [], packages: [] })] },
 ];
 
-const mountBoard = (routes: Record<string, unknown>) => {
-  stubRemote(routes);
+const mountBoard = async (releases: Record<string, object>) => {
+  stubRemote({});
   const fake = createFakeSources();
-  return render(
+  const view = render(
     <DataProvider streams={createScopeStreams(fake.open)}>
       <MemoryRouter>
         <ReleasesTab boardKey="rotp" />
       </MemoryRouter>
     </DataProvider>,
   );
+  await feed(fake.sources, { releases });
+  return view;
 };
 
 describe('S1 the board Releases tab', { tags: ['standard'] }, () => {
   it('shows the channels and marks the latest version', async () => {
-    mountBoard({ '/api/p/rotp/releases': { channels: CHANNELS } });
+    await mountBoard({ rotp: { project: 'rotp', channels: CHANNELS } });
     expect(await screen.findByRole('list', { name: 'Channel stable' })).toBeTruthy();
     expect(screen.getByText('latest 1.2.0')).toBeTruthy();
     const newest = within(screen.getByRole('group', { name: 'Release 1.2.0 of channel stable' }));
@@ -49,7 +52,7 @@ describe('S1 the board Releases tab', { tags: ['standard'] }, () => {
   });
 
   it('shows the title, tag, short commit, age, notes link and replay state of a version', async () => {
-    mountBoard({ '/api/p/rotp/releases': { channels: CHANNELS } });
+    await mountBoard({ rotp: { project: 'rotp', channels: CHANNELS } });
     const card = within(await screen.findByRole('group', { name: 'Release 1.2.0 of channel stable' }));
     expect(card.getByText('Release 1.2.0')).toBeTruthy();
     expect(card.queryByText('v1.2.0')).toBeNull();
@@ -62,7 +65,7 @@ describe('S1 the board Releases tab', { tags: ['standard'] }, () => {
   });
 
   it('counts the files and packages of a version on its card and leaves the lists to the Files tab', async () => {
-    mountBoard({ '/api/p/rotp/releases': { channels: CHANNELS } });
+    await mountBoard({ rotp: { project: 'rotp', channels: CHANNELS } });
     const card = within(await screen.findByRole('group', { name: 'Release 1.2.0 of channel stable' }));
     expect(card.getByText('1 package')).toBeTruthy();
     expect(card.getByText('1 file')).toBeTruthy();
@@ -71,30 +74,37 @@ describe('S1 the board Releases tab', { tags: ['standard'] }, () => {
   });
 
   it('shows compact stats in the header and no panel title', async () => {
-    mountBoard({ '/api/p/rotp/releases': { channels: CHANNELS } });
+    await mountBoard({ rotp: { project: 'rotp', channels: CHANNELS } });
     await screen.findByRole('list', { name: 'Channel stable' });
     expect(screen.queryByRole('heading', { name: 'Releases' })).toBeNull();
     expect(screen.getByText('wait for the go')).toBeTruthy();
   });
 
-  it('says when the releases could not be read', async () => {
-    mountBoard({});
-    expect(await screen.findByText(/The releases could not be read/)).toBeTruthy();
+  it('says the releases are loading until their docs arrive', async () => {
+    stubRemote({});
+    const fake = createFakeSources();
+    render(
+      <DataProvider streams={createScopeStreams(fake.open)}>
+        <MemoryRouter>
+          <ReleasesTab boardKey="rotp" />
+        </MemoryRouter>
+      </DataProvider>,
+    );
+    expect(await screen.findByText('Loading the releases.')).toBeTruthy();
   });
 });
 
 describe('S1 the overview Releases tab', { tags: ['standard'] }, () => {
   it('groups the releases by project', async () => {
-    stubRemote({
-      '/api/releases': {
-        projects: [
-          { project: 'rotp', channels: CHANNELS },
-          { project: 'brock', channels: [{ channel: 'stable', latest: '0.9.0', versions: [versionDoc('0.9.0')] }] },
-          { project: 'empty', channels: [] },
-        ],
+    stubRemote({});
+    const { sources } = renderAt('/#releases');
+    await feed(sources, {
+      releases: {
+        rotp: { project: 'rotp', channels: CHANNELS },
+        brock: { project: 'brock', channels: [{ channel: 'stable', latest: '0.9.0', versions: [versionDoc('0.9.0')] }] },
+        empty: { project: 'empty', channels: [] },
       },
     });
-    renderAt('/#releases');
     expect(await screen.findByRole('link', { name: 'rotp' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'brock' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'empty' })).toBeNull();
