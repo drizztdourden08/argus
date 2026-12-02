@@ -19,10 +19,12 @@ describe('I-85 the code of a card is the code of its type', { tags: ['critical']
     }
   });
 
-  it('names the card to open by its typed code', async () => {
+  it('opens a card from its typed code only, the title stays plain text (I-265)', async () => {
     await mountKanban(typed);
-    expect(await screen.findByRole('button', { name: 'Open B-1: Item number 1' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Open E-2: Item number 2' })).toBeTruthy();
+    await boardOf();
+    expect(within(cardOf('I-1')).getByRole('link', { name: 'B-1' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open B-1: Item number 1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open E-2: Item number 2' })).toBeNull();
   });
 
   it('opens the pane from the typed code of the head', async () => {
