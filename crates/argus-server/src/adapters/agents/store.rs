@@ -46,7 +46,13 @@ fn agents_of(root: &Value, whole: &dyn Fn(&Record) -> bool) -> Vec<Record> {
     };
     docs.values()
         .filter_map(Value::as_object)
-        .map(|agent| if whole(agent) { agent.clone() } else { slim(agent) })
+        .map(|agent| {
+            if whole(agent) {
+                agent.clone()
+            } else {
+                slim(agent)
+            }
+        })
         .collect()
 }
 
