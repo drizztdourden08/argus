@@ -44,6 +44,7 @@ mod tests {
             incremental: 0,
             generation,
             built: Instant::now(),
+            stamp: None,
         }
     }
 

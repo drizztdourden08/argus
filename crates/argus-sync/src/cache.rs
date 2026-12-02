@@ -1,8 +1,8 @@
 //! What the last export of a key left in the store: one 64-bit hash per built doc, kept per
-//! collection, and the board it came from. The next export sends the store only the docs whose
-//! hash moved and a delete for each id the board no longer builds. An export that rebuilt only
-//! some collections carries the hashes of the others over. The store keeps its own hash gate
-//! behind this one.
+//! collection, the board it came from and the stamp of the file text that board was parsed
+//! from. The next export sends the store only the docs whose hash moved and a delete for each id
+//! the board no longer builds. An export that rebuilt only some collections carries the hashes
+//! of the others over. The store keeps its own hash gate behind this one.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use argus_board::Board;
 use argus_core::{Coll, DocChange, DocOp};
 use serde_json::Value;
+
+use crate::read::Stamp;
 
 /// A doc by collection and id.
 pub(crate) type DocKey = (Coll, String);
@@ -38,6 +40,9 @@ pub(crate) struct KeyCache {
     /// The overlay generation the docs were built at.
     pub generation: u64,
     pub built: Instant,
+    /// The stamp of the file text `board` was parsed from (or is equal to); none for a board
+    /// that was not read from its file or that reads the clock as it is parsed.
+    pub stamp: Option<Stamp>,
 }
 
 /// What an export has to send the store.

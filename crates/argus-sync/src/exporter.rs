@@ -22,7 +22,7 @@ use sha1::{Digest, Sha1};
 use crate::cache::{AUDIT_EVERY, DocKey, KeyCache, MAX_SKIP_AGE, diff, total};
 use crate::delta::BoardDelta;
 use crate::plan::plan;
-use crate::read::read_board_file;
+use crate::read::{Stamp, Stamped, read_board_known};
 use crate::state::State;
 
 const RETRY_LATER: Duration = Duration::from_secs(2);
@@ -123,6 +123,15 @@ struct Batch {
     audit: Option<Vec<DocChange>>,
 }
 
+/// What the last export of a key says about a board about to be exported.
+enum Last {
+    /// The board did not change and was built recently: nothing to build, write or announce.
+    Skip(KeyCache),
+    /// Export it: the last export when there was one, the board to export (the copy that export
+    /// kept when the two are equal) and the stamp of its file text.
+    Export(Option<KeyCache>, Arc<Board>, Option<Stamp>),
+}
+
 impl State {
     /// Exports a board already read or just saved, and keeps it as the last good board.
     pub fn export_board(
@@ -130,15 +139,25 @@ impl State {
         key: &str,
         board: impl Into<Arc<Board>>,
     ) -> Result<Exported, ApiError> {
-        let board: Arc<Board> = board.into();
+        self.export_stamped(key, board.into(), None)
+    }
+
+    /// [`Self::export_board`] with the stamp of the file text the board was parsed from, when it
+    /// was read from its file.
+    fn export_stamped(
+        self: &Arc<Self>,
+        key: &str,
+        board: Arc<Board>,
+        stamp: Option<Stamp>,
+    ) -> Result<Exported, ApiError> {
         let project = key != PORTFOLIO;
         counters::bump(Counter::Exports);
         let lock = self.export_lock(key);
         let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let generation = self.hooks.overlay_generation();
-        let prev = match self.take_cache(key) {
-            Some(p) if self.same_as(&p, &board) => return self.skip(key, p),
-            other => other,
+        let (prev, board, stamp) = match self.last_export(key, board, stamp, generation) {
+            Last::Skip(p) => return self.skip(key, p),
+            Last::Export(prev, board, stamp) => (prev, board, stamp),
         };
         let colls = plan(
             prev.as_ref(),
@@ -170,6 +189,7 @@ impl State {
                 incremental: runs,
                 generation,
                 built: Instant::now(),
+                stamp,
             },
         );
         self.emit_delta(key, &applied, board, before);
@@ -247,13 +267,32 @@ impl State {
         }
     }
 
-    /// Whether the board is the one the last export of the key came from, built recently and at
-    /// the overlay generation of now. A doc overlay reads more than the board; its owner says
-    /// when that changed.
-    fn same_as(&self, p: &KeyCache, board: &Arc<Board>) -> bool {
-        p.generation == self.hooks.overlay_generation()
-            && p.built.elapsed() < MAX_SKIP_AGE
-            && (Arc::ptr_eq(&p.board, board) || *p.board == **board)
+    /// Takes the last export of a key and holds the board against it. A board equal to the one
+    /// that export came from is skipped when that export was built recently and at the overlay
+    /// generation of now (a doc overlay reads more than the board; its owner says when that
+    /// changed). Otherwise an equal board is exported as the copy the last export kept, so an
+    /// unchanged board is held once however often its file is read, and every listener that
+    /// holds it shares that copy.
+    fn last_export(
+        &self,
+        key: &str,
+        board: Arc<Board>,
+        stamp: Option<Stamp>,
+        generation: u64,
+    ) -> Last {
+        let Some(mut p) = self.take_cache(key) else {
+            return Last::Export(None, board, stamp);
+        };
+        if !Arc::ptr_eq(&p.board, &board) && *p.board != *board {
+            return Last::Export(Some(p), board, stamp);
+        }
+        let stamp = stamp.or(p.stamp);
+        if p.generation == generation && p.built.elapsed() < MAX_SKIP_AGE {
+            p.stamp = stamp;
+            return Last::Skip(p);
+        }
+        let same = Arc::clone(&p.board);
+        Last::Export(Some(p), same, stamp)
     }
 
     /// An export of a board that did not change: nothing is built, written or announced.
@@ -336,23 +375,34 @@ impl State {
     async fn export_blocking(
         self: &Arc<Self>,
         key: &str,
-        board: Board,
+        (stamp, board): Stamped,
     ) -> Result<Exported, ApiError> {
         let me = Arc::clone(self);
         let key = key.to_owned();
-        tokio::task::spawn_blocking(move || me.export_board(&key, board))
+        tokio::task::spawn_blocking(move || me.export_stamped(&key, board, stamp))
             .await
             .map_err(|_| ApiError::internal())?
     }
 
-    /// Reads the board file and exports it. A board that cannot be read keeps its last good
+    /// The board the last export of a key was parsed from, with the stamp of that text.
+    fn known_text(&self, key: &str) -> Option<(Stamp, Arc<Board>)> {
+        let caches = self.caches.lock().unwrap_or_else(PoisonError::into_inner);
+        let p = caches.get(key)?;
+        Some((p.stamp?, Arc::clone(&p.board)))
+    }
+
+    /// Reads the board file and exports it. A file that still holds the text the last export
+    /// was parsed from is not parsed again. A board that cannot be read keeps its last good
     /// docs; the error is counted and the read retried a little later.
     pub async fn refresh(self: &Arc<Self>, key: &str) -> Result<Option<Exported>, ApiError> {
         if self.stopped() {
             return Ok(None);
         }
-        match read_board_file(self.coord_home(), key).await {
-            Ok(Some(board)) if !self.stopped() => self.export_blocking(key, board).await.map(Some),
+        let known = self.known_text(key);
+        let read = read_board_known(self.coord_home(), key, known.as_ref()).await;
+        drop(known);
+        match read {
+            Ok(Some(read)) if !self.stopped() => self.export_blocking(key, read).await.map(Some),
             Ok(_) => Ok(None),
             Err(e) => {
                 self.errors.fetch_add(1, Ordering::SeqCst);
