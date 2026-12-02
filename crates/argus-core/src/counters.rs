@@ -31,9 +31,13 @@ pub enum Counter {
     ExportsSkipped,
     /// Documents an export passed to the store after the per-document diff.
     DocsDiffed,
+    /// Collections an export rebuilt from the board.
+    CollsRebuilt,
+    /// Collections an export kept from the last one because their inputs did not change.
+    CollsReused,
 }
 
-const NAMES: [&str; 11] = [
+const NAMES: [&str; 13] = [
     "exports",
     "exportBytesParsed",
     "docsBuilt",
@@ -45,6 +49,8 @@ const NAMES: [&str; 11] = [
     "spawnResponder",
     "exportsSkipped",
     "docsDiffed",
+    "collsRebuilt",
+    "collsReused",
 ];
 
 static VALUES: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];

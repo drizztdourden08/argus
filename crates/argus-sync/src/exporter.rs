@@ -6,10 +6,10 @@
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use argus_board::Board;
-use argus_board::sync::{PAGE_COLLECTIONS, export_docs_at};
+use argus_board::sync::{BUILT_COLLECTIONS, PAGE_COLLECTIONS, export_colls_at, export_docs_at};
 use argus_core::clock::now_iso;
 use argus_core::counters::{self, Counter};
 use argus_core::ids::PORTFOLIO;
@@ -19,8 +19,9 @@ use argus_store::{Applied, StoreError, Tx};
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 
-use crate::cache::{AUDIT_EVERY, KeyCache, diff};
+use crate::cache::{AUDIT_EVERY, DocKey, KeyCache, MAX_SKIP_AGE, diff, total};
 use crate::delta::BoardDelta;
+use crate::plan::plan;
 use crate::read::read_board_file;
 use crate::state::State;
 
@@ -108,10 +109,18 @@ fn keep_foreign(
     Ok(())
 }
 
-/// The docs a debug build keeps for the audit of this export, when it is due.
-fn audit_copy(prev: Option<&KeyCache>, docs: &[DocChange]) -> Option<Vec<DocChange>> {
-    let due = prev.is_some_and(|p| (p.incremental + 1) % AUDIT_EVERY == 0);
-    (cfg!(debug_assertions) && due).then(|| docs.to_vec())
+/// Whether a debug build audits this export: it builds the whole board and compares it with a
+/// full replace.
+fn audit_due(prev: Option<&KeyCache>) -> bool {
+    cfg!(debug_assertions) && prev.is_some_and(|p| (p.incremental + 1) % AUDIT_EVERY == 0)
+}
+
+/// What an export sends the transaction.
+struct Batch {
+    incremental: bool,
+    send: Vec<DocChange>,
+    removed: Vec<DocKey>,
+    audit: Option<Vec<DocChange>>,
 }
 
 impl State {
@@ -126,33 +135,25 @@ impl State {
         counters::bump(Counter::Exports);
         let lock = self.export_lock(key);
         let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let generation = self.hooks.overlay_generation();
         let prev = match self.take_cache(key) {
             Some(p) if self.same_as(&p, &board) => return self.skip(key, p),
             other => other,
         };
-        let docs = self.build_docs(key, project, &board);
-        let count = docs.len();
-        let audit = audit_copy(prev.as_ref(), &docs);
+        let colls = plan(prev.as_ref(), &board, generation, &self.hooks.overlay_colls());
+        let docs = self.build_docs(key, project, &board, colls.as_deref());
+        let audit = audit_due(prev.as_ref()).then(|| self.build_docs(key, project, &board, None));
         let incremental = prev.is_some();
-        let d = diff(prev.as_ref().map(|p| &p.hashes), docs);
+        let d = diff(prev.as_ref().map(|p| &p.hashes), docs, colls.as_deref());
         counters::add(Counter::DocsDiffed, (d.send.len() + d.removed.len()) as u64);
-        let (send, removed) = (d.send, d.removed);
-        let applied = self.opts.db.tx(|tx| {
-            let out = if incremental {
-                let gone = removed.into_iter().map(|(c, id)| DocChange::delete(c, id));
-                let out = tx.apply(key, &send.into_iter().chain(gone).collect::<Vec<_>>())?;
-                self.audit(tx, key, project, audit)?;
-                out
-            } else {
-                let mut all = send;
-                keep_foreign(tx, key, project, &mut all)?;
-                tx.replace(key, &colls(project), all)?
-            };
-            if project {
-                replace_launch_defs(tx, key, board.get("runDefs"))?;
-            }
-            Ok(out)
-        })?;
+        let count = total(&d.hashes);
+        let batch = Batch {
+            incremental,
+            send: d.send,
+            removed: d.removed,
+            audit,
+        };
+        let applied = self.write(key, project, &board, batch)?;
         counters::add(Counter::DocsWritten, applied.changes.len() as u64);
         self.keep_board(key, Arc::clone(&board));
         let (before, runs) = prev.map_or((None, 0), |p| (Some(p.board), p.incremental + 1));
@@ -162,6 +163,8 @@ impl State {
                 hashes: d.hashes,
                 board: Arc::clone(&board),
                 incremental: runs,
+                generation,
+                built: Instant::now(),
             },
         );
         self.emit_delta(key, &applied, board, before);
@@ -175,14 +178,59 @@ impl State {
         })
     }
 
-    /// The page docs of a board, with the overlays of a project applied.
-    fn build_docs(&self, key: &str, project: bool, board: &Board) -> Vec<DocChange> {
-        let mut docs = export_docs_at(self.coord_home(), board, &|p| {
-            proof_url(key, p["file"].as_str().unwrap_or_default())
-        });
+    /// Stores what the export decided to send, in one transaction.
+    fn write(
+        &self,
+        key: &str,
+        project: bool,
+        board: &Board,
+        batch: Batch,
+    ) -> Result<Applied, StoreError> {
+        self.opts.db.tx(|tx| {
+            let out = if batch.incremental {
+                let gone = batch
+                    .removed
+                    .into_iter()
+                    .map(|(c, id)| DocChange::delete(c, id));
+                let all: Vec<DocChange> = batch.send.into_iter().chain(gone).collect();
+                let out = tx.apply(key, &all)?;
+                self.audit(tx, key, project, batch.audit)?;
+                out
+            } else {
+                let mut all = batch.send;
+                keep_foreign(tx, key, project, &mut all)?;
+                tx.replace(key, &colls(project), all)?
+            };
+            if project {
+                replace_launch_defs(tx, key, board.get("runDefs"))?;
+            }
+            Ok(out)
+        })
+    }
+
+    /// The page docs of a board, with the overlays of a project applied. With `only` set, just
+    /// the docs of those collections: the others are what the last export built.
+    fn build_docs(
+        &self,
+        key: &str,
+        project: bool,
+        board: &Board,
+        only: Option<&[Coll]>,
+    ) -> Vec<DocChange> {
+        let url_of = |p: &Value| proof_url(key, p["file"].as_str().unwrap_or_default());
+        let mut docs = match only {
+            Some(colls) => export_colls_at(self.coord_home(), board, colls, &url_of),
+            None => export_docs_at(self.coord_home(), board, &url_of),
+        };
         if project {
             self.hooks.overlaid(key, &mut docs);
         }
+        let built = only.map_or(BUILT_COLLECTIONS.len(), <[Coll]>::len);
+        counters::add(Counter::CollsRebuilt, built as u64);
+        counters::add(
+            Counter::CollsReused,
+            (BUILT_COLLECTIONS.len() - built) as u64,
+        );
         counters::add(Counter::DocsBuilt, docs.len() as u64);
         docs
     }
@@ -198,16 +246,19 @@ impl State {
         }
     }
 
-    /// Whether the board is the one the last export of the key came from. A doc overlay reads
-    /// more than the board, so with one in place nothing is skipped.
+    /// Whether the board is the one the last export of the key came from, built recently and at
+    /// the overlay generation of now. A doc overlay reads more than the board; its owner says
+    /// when that changed.
     fn same_as(&self, p: &KeyCache, board: &Arc<Board>) -> bool {
-        !self.hooks.has_overlay() && (Arc::ptr_eq(&p.board, board) || *p.board == **board)
+        p.generation == self.hooks.overlay_generation()
+            && p.built.elapsed() < MAX_SKIP_AGE
+            && (Arc::ptr_eq(&p.board, board) || *p.board == **board)
     }
 
     /// An export of a board that did not change: nothing is built, written or announced.
     fn skip(&self, key: &str, p: KeyCache) -> Result<Exported, ApiError> {
         counters::bump(Counter::ExportsSkipped);
-        let docs = p.hashes.len();
+        let docs = total(&p.hashes);
         self.put_cache(key, p);
         Ok(Exported {
             seq: self.opts.db.docs().seq()?,

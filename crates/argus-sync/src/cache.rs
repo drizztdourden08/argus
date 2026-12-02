@@ -1,10 +1,13 @@
-//! What the last export of a key left in the store: one 64-bit hash per built doc and the board
-//! it came from. The next export sends the store only the docs whose hash moved and a delete
-//! for each id the board no longer builds. The store keeps its own hash gate behind this one.
+//! What the last export of a key left in the store: one 64-bit hash per built doc, kept per
+//! collection, and the board it came from. The next export sends the store only the docs whose
+//! hash moved and a delete for each id the board no longer builds. An export that rebuilt only
+//! some collections carries the hashes of the others over. The store keeps its own hash gate
+//! behind this one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use argus_board::Board;
 use argus_core::{Coll, DocChange, DocOp};
@@ -13,17 +16,28 @@ use serde_json::Value;
 /// A doc by collection and id.
 pub(crate) type DocKey = (Coll, String);
 
-/// A hash per built doc.
-pub(crate) type Hashes = HashMap<DocKey, u64>;
+/// A hash per built doc of one collection, by id.
+pub(crate) type CollHashes = HashMap<String, u64>;
+
+/// The hashes of every collection. A collection that was not rebuilt shares its map with the
+/// export before.
+pub(crate) type Hashes = HashMap<Coll, Arc<CollHashes>>;
 
 /// Every this many incremental exports a debug build checks the result against a full replace.
 pub(crate) const AUDIT_EVERY: u32 = 50;
+
+/// An unchanged board is skipped only this long after it was built: some docs (the launcher
+/// usage window) read the clock.
+pub(crate) const MAX_SKIP_AGE: Duration = Duration::from_secs(15);
 
 /// The last export of one key.
 pub(crate) struct KeyCache {
     pub hashes: Hashes,
     pub board: Arc<Board>,
     pub incremental: u32,
+    /// The overlay generation the docs were built at.
+    pub generation: u64,
+    pub built: Instant,
 }
 
 /// What an export has to send the store.
@@ -32,8 +46,13 @@ pub(crate) struct Diff {
     pub send: Vec<DocChange>,
     /// The ids the last export had and this one does not.
     pub removed: Vec<DocKey>,
-    /// The hash of every doc built now.
+    /// The hash of every doc built now, or kept from the export before.
     pub hashes: Hashes,
+}
+
+/// How many docs the hashes cover.
+pub(crate) fn total(hashes: &Hashes) -> usize {
+    hashes.values().map(|c| c.len()).sum()
 }
 
 fn hash_value<H: Hasher>(v: &Value, h: &mut H) {
@@ -70,34 +89,67 @@ pub(crate) fn hash_doc(v: &Value) -> u64 {
 }
 
 /// Splits the docs just built into what the store has to hear. With no `prev` (the first export
-/// of a key since start) every doc is sent and nothing is removed.
-pub(crate) fn diff(prev: Option<&Hashes>, docs: Vec<DocChange>) -> Diff {
-    let mut hashes = Hashes::with_capacity(docs.len());
+/// of a key since start) every doc is sent and nothing is removed. `scope` names the
+/// collections the docs were built for: only those can lose an id, and the others keep their
+/// hashes from `prev`. With no `scope` the docs are the whole board.
+pub(crate) fn diff(prev: Option<&Hashes>, docs: Vec<DocChange>, scope: Option<&[Coll]>) -> Diff {
+    let mut fresh: HashMap<Coll, CollHashes> = HashMap::new();
     let mut send = Vec::new();
     for doc in docs {
         let Some(data) = doc.data.as_ref().filter(|_| doc.op == DocOp::Set) else {
             send.push(doc);
             continue;
         };
-        let key = (doc.coll, doc.id.clone());
         let hash = hash_doc(data);
-        let same = prev.is_some_and(|p| p.get(&key) == Some(&hash));
-        hashes.insert(key, hash);
+        let had = prev
+            .and_then(|p| p.get(&doc.coll))
+            .and_then(|c| c.get(&doc.id));
+        let same = had == Some(&hash);
+        fresh
+            .entry(doc.coll)
+            .or_default()
+            .insert(doc.id.clone(), hash);
         if !same {
             send.push(doc);
         }
     }
-    let removed = prev
-        .into_iter()
-        .flat_map(|p| p.keys())
-        .filter(|k| !hashes.contains_key(*k))
-        .cloned()
-        .collect();
+    let (hashes, removed) = settle(prev, fresh, scope);
     Diff {
         send,
         removed,
         hashes,
     }
+}
+
+/// The hashes after the export, and the ids that vanished from the rebuilt collections.
+fn settle(
+    prev: Option<&Hashes>,
+    mut fresh: HashMap<Coll, CollHashes>,
+    scope: Option<&[Coll]>,
+) -> (Hashes, Vec<DocKey>) {
+    let none = Hashes::new();
+    let prev = prev.unwrap_or(&none);
+    let rebuilt: HashSet<Coll> = match scope {
+        Some(colls) => colls.iter().copied().collect(),
+        None => prev.keys().chain(fresh.keys()).copied().collect(),
+    };
+    let mut hashes: Hashes = prev
+        .iter()
+        .filter(|(coll, _)| !rebuilt.contains(*coll))
+        .map(|(coll, kept)| (*coll, Arc::clone(kept)))
+        .collect();
+    let mut removed = Vec::new();
+    for coll in rebuilt {
+        let now = fresh.remove(&coll).unwrap_or_default();
+        if let Some(old) = prev.get(&coll) {
+            let gone = old.keys().filter(|id| !now.contains_key(*id));
+            removed.extend(gone.map(|id| (coll, id.clone())));
+        }
+        if !now.is_empty() {
+            hashes.insert(coll, Arc::new(now));
+        }
+    }
+    (hashes, removed)
 }
 
 #[cfg(test)]
@@ -111,7 +163,7 @@ mod tests {
     }
 
     fn first() -> Diff {
-        diff(None, vec![doc("I-1", 1), doc("I-2", 1)])
+        diff(None, vec![doc("I-1", 1), doc("I-2", 1)], None)
     }
 
     #[test]
@@ -119,13 +171,14 @@ mod tests {
         let d = first();
         assert_eq!(d.send.len(), 2);
         assert_eq!(d.removed.len(), 0);
-        assert_eq!(d.hashes.len(), 2);
+        assert_eq!(total(&d.hashes), 2);
     }
 
     #[test]
     fn an_unchanged_doc_is_not_sent() {
         let before = first();
-        let d = diff(Some(&before.hashes), vec![doc("I-1", 1), doc("I-2", 1)]);
+        let docs = vec![doc("I-1", 1), doc("I-2", 1)];
+        let d = diff(Some(&before.hashes), docs, None);
         assert_eq!(d.send.len(), 0);
         assert_eq!(d.removed.len(), 0);
     }
@@ -133,7 +186,8 @@ mod tests {
     #[test]
     fn a_changed_doc_is_sent_alone() {
         let before = first();
-        let d = diff(Some(&before.hashes), vec![doc("I-1", 1), doc("I-2", 2)]);
+        let docs = vec![doc("I-1", 1), doc("I-2", 2)];
+        let d = diff(Some(&before.hashes), docs, None);
         assert_eq!(d.send.len(), 1);
         assert_eq!(d.send[0].id, "I-2");
     }
@@ -142,7 +196,7 @@ mod tests {
     fn a_new_doc_is_sent() {
         let before = first();
         let docs = vec![doc("I-1", 1), doc("I-2", 1), doc("I-3", 1)];
-        let d = diff(Some(&before.hashes), docs);
+        let d = diff(Some(&before.hashes), docs, None);
         assert_eq!(d.send.len(), 1);
         assert_eq!(d.send[0].id, "I-3");
     }
@@ -150,10 +204,27 @@ mod tests {
     #[test]
     fn a_vanished_id_is_removed() {
         let before = first();
-        let d = diff(Some(&before.hashes), vec![doc("I-1", 1)]);
+        let d = diff(Some(&before.hashes), vec![doc("I-1", 1)], None);
         assert_eq!(d.send.len(), 0);
         assert_eq!(d.removed, vec![(Coll::Items, "I-2".to_owned())]);
-        assert_eq!(d.hashes.len(), 1);
+        assert_eq!(total(&d.hashes), 1);
+    }
+
+    #[test]
+    fn a_removed_item_in_a_rebuilt_collection_is_a_delete() {
+        let before = first();
+        let docs = vec![doc("I-1", 1)];
+        let d = diff(Some(&before.hashes), docs, Some(&[Coll::Items]));
+        assert_eq!(d.removed, vec![(Coll::Items, "I-2".to_owned())]);
+    }
+
+    #[test]
+    fn a_collection_outside_the_scope_keeps_its_hashes() {
+        let before = first();
+        let d = diff(Some(&before.hashes), Vec::new(), Some(&[Coll::Threads]));
+        assert_eq!(d.send.len(), 0);
+        assert_eq!(d.removed.len(), 0);
+        assert_eq!(total(&d.hashes), 2);
     }
 
     #[test]

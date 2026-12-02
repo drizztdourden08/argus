@@ -63,7 +63,7 @@ fn overlay(svc: &Services, stale: &Arc<LauncherStale>) {
         return;
     };
     let stale = Arc::clone(stale);
-    sync.hooks().on_overlay(move |key, docs| {
+    sync.hooks().on_overlay(&[Coll::Launchers], move |key, docs| {
         for doc in docs.iter_mut().filter(|d| d.coll == Coll::Launchers) {
             if let Some(data) = doc.data.as_mut() {
                 stale.overlay_launcher(key, data);

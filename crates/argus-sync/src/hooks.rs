@@ -3,10 +3,11 @@
 //! live view of sub-agents joins the `agents` docs this way). A hook never fails the post or
 //! the export it hears about.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use argus_board::Board;
-use argus_core::DocChange;
+use argus_core::{Coll, DocChange};
 use serde_json::Value;
 
 /// One owner post the importer applied and exported.
@@ -27,11 +28,25 @@ pub struct AppliedPost {
 type OnApplied = Arc<dyn Fn(&AppliedPost) + Send + Sync>;
 type Overlay = Arc<dyn Fn(&str, &mut [DocChange]) + Send + Sync>;
 
+/// What an overlay owner calls when the data its overlay reads changed: the next export builds
+/// the collections the overlays touch again, and does not skip an unchanged board.
+#[derive(Clone, Default)]
+pub struct OverlaySignal(Arc<AtomicU64>);
+
+impl OverlaySignal {
+    /// The overlay's input changed.
+    pub fn changed(&self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 /// The hooks of one sync service. Each is added once, at boot, and lives as long as the service.
 #[derive(Default)]
 pub struct Hooks {
     applied: RwLock<Vec<OnApplied>>,
     overlay: RwLock<Vec<Overlay>>,
+    touched: RwLock<Vec<Coll>>,
+    signal: OverlaySignal,
 }
 
 fn snapshot<T: Clone>(list: &RwLock<Vec<T>>) -> Vec<T> {
@@ -50,9 +65,29 @@ impl Hooks {
         push(&self.applied, Arc::new(f));
     }
 
-    /// Changes the docs of a project export before they are stored.
-    pub fn on_overlay(&self, f: impl Fn(&str, &mut [DocChange]) + Send + Sync + 'static) {
+    /// Changes the docs of `colls` in a project export before they are stored. The owner of the
+    /// overlay calls [`OverlaySignal::changed`] whenever what the overlay reads changes.
+    pub fn on_overlay(
+        &self,
+        colls: &[Coll],
+        f: impl Fn(&str, &mut [DocChange]) + Send + Sync + 'static,
+    ) {
         push(&self.overlay, Arc::new(f));
+        let mut touched = self
+            .touched
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        for coll in colls {
+            if !touched.contains(coll) {
+                touched.push(*coll);
+            }
+        }
+    }
+
+    /// The signal an overlay owner uses to say its input changed.
+    #[must_use]
+    pub fn overlay_signal(&self) -> OverlaySignal {
+        self.signal.clone()
     }
 
     pub(crate) fn applied(&self, post: &AppliedPost) {
@@ -61,14 +96,15 @@ impl Hooks {
         }
     }
 
-    /// Whether anything shapes the docs beyond the board, so equal boards can still export
-    /// different docs.
-    pub(crate) fn has_overlay(&self) -> bool {
-        !self
-            .overlay
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_empty()
+    /// How many times an overlay owner said its input changed. An export made at one
+    /// generation is stale at another.
+    pub(crate) fn overlay_generation(&self) -> u64 {
+        self.signal.0.load(Ordering::SeqCst)
+    }
+
+    /// The collections some overlay may change.
+    pub(crate) fn overlay_colls(&self) -> Vec<Coll> {
+        snapshot(&self.touched)
     }
 
     pub(crate) fn overlaid(&self, key: &str, docs: &mut [DocChange]) {

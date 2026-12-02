@@ -8,6 +8,7 @@ mod delta;
 mod exporter;
 mod failure;
 mod hooks;
+mod plan;
 mod portfolio;
 mod posts;
 mod projects;
@@ -23,7 +24,7 @@ mod watcher;
 
 pub use delta::BoardDelta;
 pub use failure::board_error;
-pub use hooks::{AppliedPost, Hooks};
+pub use hooks::{AppliedPost, Hooks, OverlaySignal};
 pub use posts::{PostResult, Source, new_post_id};
 pub use proofs::{Proof, ProofSource, sniff_image};
 pub use prs::PrApplied;

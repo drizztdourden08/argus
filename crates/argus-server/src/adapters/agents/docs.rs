@@ -7,6 +7,7 @@ use argus_agents::record::Record;
 use argus_agents::{AgentsError, LiveDocs, WakeEvent, WakeSink};
 use argus_core::{Coll, DocChange};
 use argus_store::Db;
+use argus_sync::OverlaySignal;
 use serde_json::Value;
 
 use crate::services::{WakeHook, WakeRequest};
@@ -14,13 +15,22 @@ use crate::services::{WakeHook, WakeRequest};
 /// The agents docs of a database.
 pub struct AgentDocs {
     db: Arc<Db>,
+    signal: Option<OverlaySignal>,
 }
 
 impl AgentDocs {
     /// The docs of a database.
     #[must_use]
     pub fn new(db: Arc<Db>) -> Self {
-        AgentDocs { db }
+        AgentDocs { db, signal: None }
+    }
+
+    /// Tells the sync service whenever a live field was stored, so its next export builds the
+    /// agents docs again.
+    #[must_use]
+    pub fn signalling(mut self, signal: OverlaySignal) -> Self {
+        self.signal = Some(signal);
+        self
     }
 }
 
@@ -32,11 +42,16 @@ impl LiveDocs for AgentDocs {
 
     fn set(&self, key: &str, id: &str, data: Record) -> Result<(), AgentsError> {
         let change = DocChange::set(Coll::Agents, id, Value::Object(data));
-        self.db
+        let done = self
+            .db
             .docs()
             .apply(key, &[change])
             .map(|_| ())
-            .map_err(|e| AgentsError::Docs(format!("{key}/{id}"), e.to_string()))
+            .map_err(|e| AgentsError::Docs(format!("{key}/{id}"), e.to_string()));
+        if let Some(signal) = self.signal.as_ref().filter(|_| done.is_ok()) {
+            signal.changed();
+        }
+        done
     }
 }
 

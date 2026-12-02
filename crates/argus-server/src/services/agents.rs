@@ -62,7 +62,11 @@ fn ports(svc: &Services, wakes: bool) -> Ports {
 
 pub(crate) fn build_watcher(svc: &Services, opts: &ServeOptions) -> Option<Arc<AgentWatcher>> {
     let options = WatcherOptions::default().configured(&config(svc));
-    let docs = Arc::new(AgentDocs::new(Arc::clone(&svc.db)));
+    let mut docs = AgentDocs::new(Arc::clone(&svc.db));
+    if let Some(sync) = &svc.sync {
+        docs = docs.signalling(sync.hooks().overlay_signal());
+    }
+    let docs = Arc::new(docs);
     let watcher = opts
         .agents
         .watcher
@@ -104,7 +108,7 @@ fn overlay(svc: &Services, watcher: &Arc<AgentWatcher>) {
         return;
     };
     let watcher = Arc::clone(watcher);
-    sync.hooks().on_overlay(move |key, docs| {
+    sync.hooks().on_overlay(&[Coll::Agents], move |key, docs| {
         for doc in docs.iter_mut().filter(|d| d.coll == Coll::Agents) {
             if let Some(data) = doc.data.as_mut().and_then(Value::as_object_mut) {
                 watcher.overlay_doc(key, &doc.id, data);

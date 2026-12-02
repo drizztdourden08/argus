@@ -7,8 +7,8 @@ use argus_core::clock::now_ms;
 use argus_core::{Coll, DocChange};
 use serde_json::{Map, Value, json};
 
-use super::PAGE_COLLECTIONS;
 use super::agent_docs::{public_agent, working_on};
+use super::sections::BUILT_COLLECTIONS;
 use crate::Board;
 use crate::blocked::causes;
 use crate::json::{display, obj, section, set};
@@ -190,7 +190,17 @@ pub fn export_docs(board: &Board, proof_url: &dyn Fn(&Value) -> String) -> Vec<D
     let shown = board["name"]
         .as_str()
         .map_or_else(|| display(&board["project"]), str::to_owned);
-    docs_named(board, &shown, proof_url)
+    docs_of(&BUILT_COLLECTIONS, board, &shown, proof_url)
+}
+
+/// The name the board is shown under, read through the home's identity table.
+fn shown_at(home: &Path, board: &Board) -> String {
+    display_name(
+        home,
+        &display(&board["project"]),
+        board["name"].as_str(),
+        None,
+    )
 }
 
 /// [`export_docs`] with the board's shown name read through the home's identity table.
@@ -200,48 +210,69 @@ pub fn export_docs_at(
     board: &Board,
     proof_url: &dyn Fn(&Value) -> String,
 ) -> Vec<DocChange> {
-    let shown = display_name(
-        home,
-        &display(&board["project"]),
-        board["name"].as_str(),
-        None,
-    );
-    docs_named(board, &shown, proof_url)
+    docs_of(&BUILT_COLLECTIONS, board, &shown_at(home, board), proof_url)
 }
 
-fn docs_named(board: &Board, name: &str, proof_url: &dyn Fn(&Value) -> String) -> Vec<DocChange> {
+/// The docs of only the collections in `colls`, built exactly as [`export_docs_at`] builds
+/// them. The caller keeps what it already has of the other collections.
+#[must_use]
+pub fn export_colls_at(
+    home: &Path,
+    board: &Board,
+    colls: &[Coll],
+    proof_url: &dyn Fn(&Value) -> String,
+) -> Vec<DocChange> {
+    docs_of(colls, board, &shown_at(home, board), proof_url)
+}
+
+fn docs_of(
+    colls: &[Coll],
+    board: &Board,
+    name: &str,
+    proof_url: &dyn Fn(&Value) -> String,
+) -> Vec<DocChange> {
     let mut docs = Vec::new();
-    for coll in PAGE_COLLECTIONS {
-        for (id, doc) in section(board, coll.as_str()) {
-            let data = public_doc(coll, (id, doc), board, proof_url);
-            docs.push(DocChange::set(coll, id.clone(), data));
-        }
-    }
-    for (id, doc) in section(board, "cards") {
-        docs.push(DocChange::set(Coll::Cards, id.clone(), doc.clone()));
-    }
-    for (id, doc) in section(board, "deps") {
-        docs.push(DocChange::set(Coll::Deps, id.clone(), doc.clone()));
-    }
-    for (id, doc) in section(board, "boards") {
-        docs.push(DocChange::set(
-            Coll::Boards,
-            id.clone(),
-            board_doc(doc, board),
-        ));
-    }
-    docs.push(DocChange::set(Coll::Meta, "board", board_meta(board, name)));
-    docs.push(DocChange::set(
-        Coll::Meta,
-        "kanban",
-        crate::kanban_config::export(board),
-    ));
-    for (launch, def) in section(board, "runDefs") {
-        docs.push(DocChange::set(
-            Coll::Launches,
-            launch.clone(),
-            public_launch(launch, def),
-        ));
+    for coll in colls {
+        coll_docs(*coll, board, name, proof_url, &mut docs);
     }
     docs
+}
+
+fn coll_docs(
+    coll: Coll,
+    board: &Board,
+    name: &str,
+    proof_url: &dyn Fn(&Value) -> String,
+    docs: &mut Vec<DocChange>,
+) {
+    match coll {
+        Coll::Meta => {
+            docs.push(DocChange::set(Coll::Meta, "board", board_meta(board, name)));
+            let kanban = crate::kanban_config::export(board);
+            docs.push(DocChange::set(Coll::Meta, "kanban", kanban));
+        }
+        Coll::Launches => {
+            for (launch, def) in section(board, "runDefs") {
+                let data = public_launch(launch, def);
+                docs.push(DocChange::set(Coll::Launches, launch.clone(), data));
+            }
+        }
+        Coll::Boards => {
+            for (id, doc) in section(board, "boards") {
+                let data = board_doc(doc, board);
+                docs.push(DocChange::set(Coll::Boards, id.clone(), data));
+            }
+        }
+        Coll::Cards | Coll::Deps => {
+            for (id, doc) in section(board, coll.as_str()) {
+                docs.push(DocChange::set(coll, id.clone(), doc.clone()));
+            }
+        }
+        _ => {
+            for (id, doc) in section(board, coll.as_str()) {
+                let data = public_doc(coll, (id, doc), board, proof_url);
+                docs.push(DocChange::set(coll, id.clone(), data));
+            }
+        }
+    }
 }

@@ -11,11 +11,13 @@ mod export;
 mod import;
 mod repeat;
 mod replies;
+mod sections;
 
 use argus_core::Coll;
 
 pub use argus_core::op_kinds::OP_KINDS;
-pub use export::{export_docs, export_docs_at};
+pub use export::{export_colls_at, export_docs, export_docs_at};
+pub use sections::{BUILT_COLLECTIONS, stale_colls};
 pub use import::{ImportResult, OpCounts, import_entries, import_entries_at};
 
 /// The collections the page mirrors from a board.
