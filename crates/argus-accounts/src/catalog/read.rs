@@ -4,14 +4,17 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use serde_json::{Value, json};
 
 use super::merge::{json_bytes, sha256_hex};
+use super::transcript::valid_transcript;
+use super::validity::ValidityCache;
 use crate::ports::{Catalog, Transcripts};
 use crate::types::Scope;
 
@@ -244,6 +247,7 @@ impl Catalog for FsCatalog {
 #[derive(Debug, Clone, Default)]
 pub struct FsTranscripts {
     index: HashMap<String, Vec<PathBuf>>,
+    validity: Arc<ValidityCache>,
 }
 
 impl FsTranscripts {
@@ -252,6 +256,16 @@ impl FsTranscripts {
     /// # Errors
     /// When the folder exists and cannot be read.
     pub fn scan(projects: &Path) -> Result<Self, String> {
+        Self::scan_cached(projects, Arc::default())
+    }
+
+    /// [`Self::scan`] that remembers which transcripts are valid in `validity`, which the caller
+    /// keeps from one scan to the next: a transcript whose length and modified time are the same
+    /// is not read again. Transcripts the scan no longer finds are forgotten.
+    ///
+    /// # Errors
+    /// When the folder exists and cannot be read.
+    pub fn scan_cached(projects: &Path, validity: Arc<ValidityCache>) -> Result<Self, String> {
         let mut index: HashMap<String, Vec<PathBuf>> = HashMap::new();
         for project in sub_dirs(projects)? {
             let dir = projects.join(project);
@@ -264,7 +278,8 @@ impl FsTranscripts {
                 }
             }
         }
-        Ok(FsTranscripts { index })
+        validity.forget_unseen(index.values().flatten().map(PathBuf::as_path));
+        Ok(FsTranscripts { index, validity })
     }
 }
 
@@ -274,57 +289,8 @@ impl Transcripts for FsTranscripts {
     }
 
     fn is_valid(&self, path: &Path) -> bool {
-        valid_transcript(path)
+        self.validity.check(path, valid_transcript)
     }
-}
-
-/// Accepts the messages of the chat itself, and a connected inherited prefix from a fork. A
-/// foreign message after the chat's own, or a copied file that never links up, is ambiguous.
-#[must_use]
-pub fn valid_transcript(path: &Path) -> bool {
-    let Ok(file) = fs::File::open(path) else {
-        return false;
-    };
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default();
-    let mut found_own = false;
-    let mut inherited: Vec<String> = Vec::new();
-    let mut linked = false;
-    for line in BufReader::new(file).lines() {
-        let Ok(line) = line else { return false };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let Ok(entry) = serde_json::from_str::<Value>(&line) else {
-            return false;
-        };
-        let Some(object) = entry.as_object() else {
-            return false;
-        };
-        let kind = object.get("type").and_then(Value::as_str);
-        if !matches!(kind, Some("user" | "assistant"))
-            || !object.get("message").is_some_and(Value::is_object)
-        {
-            continue;
-        }
-        let session = object.get("sessionId").and_then(Value::as_str);
-        if session == Some(stem) {
-            found_own = true;
-            let parent = object.get("parentUuid").and_then(Value::as_str);
-            linked |= parent.is_some_and(|p| inherited.iter().any(|u| u == p));
-            continue;
-        }
-        let uuid = object.get("uuid").and_then(Value::as_str);
-        match (session, uuid) {
-            (Some(s), Some(u)) if !found_own && is_uuid(s) && is_uuid(u) => {
-                inherited.push(u.to_owned());
-            }
-            _ => return false,
-        }
-    }
-    found_own && (inherited.is_empty() || linked)
 }
 
 // test-tag: critical

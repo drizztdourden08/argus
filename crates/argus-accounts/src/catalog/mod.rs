@@ -5,12 +5,15 @@ pub mod apply;
 pub mod merge;
 pub mod plan;
 pub mod read;
+pub mod transcript;
+pub mod validity;
 
 pub use apply::{StepStatus, apply, preflight};
 pub use plan::{
     Change, ChangeKind, Conflict, Plan, PlanSummary, TombstoneSkip, build_plan, build_plan_onto,
 };
 pub use read::{FsCatalog, FsTranscripts};
+pub use validity::ValidityCache;
 
 /// Chat folders and transcripts in a temp dir, for the tests of the sync.
 #[cfg(test)]
