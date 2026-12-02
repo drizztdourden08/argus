@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::SystemTime;
 
 use argus_agents::AgentWatcher;
 use argus_board::Board;
@@ -18,7 +19,7 @@ pub struct WakeBoards {
     overlord: String,
     reader: BoardReader,
     kept: RwLock<HashMap<String, Arc<BoardView>>>,
-    portfolio: Mutex<Option<(Arc<Board>, Arc<BoardView>)>>,
+    portfolio: Mutex<Option<(SystemTime, Arc<BoardView>)>>,
 }
 
 /// A board as the wake logic sees it. The view shares the board it is given, so the board is
@@ -40,21 +41,20 @@ impl WakeBoards {
         }
     }
 
-    /// The portfolio board, from the sync service's shared copy, with its view made again only
-    /// when the service holds a newer board.
+    /// The portfolio board, parsed again only when its file changed.
     fn portfolio_view(&self) -> Option<Arc<BoardView>> {
-        let board = self.reader.board(PORTFOLIO)?;
+        let stamp = self.reader.modified(PORTFOLIO);
         let mut held = self
             .portfolio
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Some((kept, view)) = held.as_ref()
-            && Arc::ptr_eq(kept, &board)
+        if let (Some(stamp), Some((at, view))) = (stamp, held.as_ref())
+            && stamp == *at
         {
             return Some(Arc::clone(view));
         }
-        let view = view_of(&board);
-        *held = Some((board, Arc::clone(&view)));
+        let view = view_of(&self.reader.fresh(PORTFOLIO)?);
+        *held = stamp.map(|at| (at, Arc::clone(&view)));
         Some(view)
     }
 
@@ -92,8 +92,7 @@ impl BoardSource for WakeBoards {
     }
 
     /// The portfolio board holds the dependency ledger. The delta listeners hear no export of
-    /// it, so the shared board is looked at on each read and its view made again only when it
-    /// is a new board.
+    /// it, so its file time is looked at on each read and the copy is parsed again only when it moved.
     fn board(&self, scope: &str) -> Option<Arc<BoardView>> {
         if scope == PORTFOLIO {
             return self.portfolio_view();
