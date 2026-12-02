@@ -51,6 +51,8 @@ pub(crate) async fn start_all(svc: &Arc<Services>) {
     keeper::start(svc);
     overlord_side::start(svc);
     activity::started(svc);
+    svc.coord_ready
+        .store(svc.board_writes, std::sync::atomic::Ordering::SeqCst);
 }
 
 pub(crate) fn stop_all(svc: &Services) {

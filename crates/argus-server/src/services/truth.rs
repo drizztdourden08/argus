@@ -4,7 +4,6 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use argus_notify::{By, Level, Notify, PingRequest};
 use argus_store::{ActivityLevel, ActivityLog, NewActivity};
@@ -43,21 +42,18 @@ impl TruthEvents for Conflicts {
 }
 
 pub(crate) fn start(svc: &Arc<Services>) {
-    let Some(sync) = &svc.sync else {
+    let Some(sync) = svc.sync.as_ref().filter(|_| svc.board_writes) else {
         return;
     };
     argus_sync::on_commit_flag(argus_coord::client::served_guard::set_in_truth_commit);
-    svc.coord_ready.store(false, Ordering::SeqCst);
     sync.start_truth(Arc::new(Conflicts {
         activity: Arc::clone(&svc.activity),
         notify: svc.notify.clone(),
     }));
-    svc.coord_ready.store(true, Ordering::SeqCst);
 }
 
 pub(crate) fn stop(svc: &Services) {
     if let Some(sync) = &svc.sync {
-        svc.coord_ready.store(false, Ordering::SeqCst);
         sync.stop_truth();
     }
 }
