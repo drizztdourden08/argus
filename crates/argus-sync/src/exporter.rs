@@ -4,8 +4,8 @@
 //! board the server saved itself causes no echo when the watcher reads it.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use argus_board::Board;
@@ -124,6 +124,8 @@ impl State {
         let board: Arc<Board> = board.into();
         let project = key != PORTFOLIO;
         counters::bump(Counter::Exports);
+        let lock = self.export_lock(key);
+        let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
         let prev = match self.take_cache(key) {
             Some(p) if self.same_as(&p, &board) => return self.skip(key, p),
             other => other,

@@ -9,6 +9,7 @@ use std::sync::{Mutex, PoisonError, RwLock};
 
 use argus_board::Board;
 use argus_core::Config;
+use argus_store::StoreError;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
@@ -45,6 +46,9 @@ pub(crate) struct State {
     pub projects: ProjectsCache,
     /// The last export of each key; taken out while an export of that key runs.
     pub caches: Mutex<HashMap<String, KeyCache>>,
+    /// One lock per key: its exports and its hard reset run one at a time, so the kept cache
+    /// always matches what the store holds.
+    pub export_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     pub deltas: broadcast::Sender<Arc<BoardDelta>>,
 }
 
@@ -65,6 +69,7 @@ impl State {
             generation: AtomicU64::new(0),
             projects: ProjectsCache::default(),
             caches: Mutex::new(HashMap::new()),
+            export_locks: Mutex::new(HashMap::new()),
             deltas: broadcast::channel(DELTA_CAPACITY).0,
         }
     }
@@ -138,9 +143,22 @@ impl State {
             .insert(key.to_owned(), cache);
     }
 
-    /// Forgets what a key last exported, so its next export is a full replace.
-    pub fn forget_cache(&self, key: &str) {
+    /// The lock that runs the exports of a key one at a time.
+    pub fn export_lock(&self, key: &str) -> Arc<Mutex<()>> {
+        let mut locks = self
+            .export_locks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(locks.entry(key.to_owned()).or_default())
+    }
+
+    /// Clears the docs of a key and forgets what it last exported, under its export lock, so
+    /// the next export is a full replace.
+    pub fn reset_key(&self, key: &str) -> Result<(), StoreError> {
+        let lock = self.export_lock(key);
+        let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
         drop(self.take_cache(key));
+        self.opts.db.docs().clear(key)
     }
 
     /// Sends a delta to whoever listens; nobody listening is fine.

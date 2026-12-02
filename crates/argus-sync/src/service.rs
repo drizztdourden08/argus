@@ -376,8 +376,7 @@ impl SyncService {
             .queue
             .run(scope, async move {
                 if hard {
-                    state.forget_cache(scope);
-                    state.opts.db.docs().clear(scope)?;
+                    state.reset_key(scope)?;
                 }
                 let out = if scope == PORTFOLIO {
                     state.refresh_portfolio().await?
