@@ -47,7 +47,7 @@ const NAMES: [&str; 11] = [
     "docsDiffed",
 ];
 
-static VALUES: [AtomicU64; 11] = [const { AtomicU64::new(0) }; 9];
+static VALUES: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];
 
 /// Adds one.
 pub fn bump(counter: Counter) {
