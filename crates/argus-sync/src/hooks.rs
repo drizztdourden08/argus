@@ -61,6 +61,16 @@ impl Hooks {
         }
     }
 
+    /// Whether anything shapes the docs beyond the board, so equal boards can still export
+    /// different docs.
+    pub(crate) fn has_overlay(&self) -> bool {
+        !self
+            .overlay
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    }
+
     pub(crate) fn overlaid(&self, key: &str, docs: &mut [DocChange]) {
         for f in snapshot(&self.overlay) {
             f(key, docs);
