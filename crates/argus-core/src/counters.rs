@@ -87,6 +87,9 @@ pub fn snapshot() -> Value {
     out.insert("heapLiveMb".to_owned(), json!(megabytes(live)));
     out.insert("heapPeakMb".to_owned(), json!(megabytes(peak)));
     out.insert("heapAllocs".to_owned(), json!(allocs));
+    let (trims, trim_ms) = crate::heap::trims();
+    out.insert("heapTrims".to_owned(), json!(trims));
+    out.insert("heapTrimMs".to_owned(), json!(trim_ms));
     Value::Object(out)
 }
 

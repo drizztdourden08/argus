@@ -12,6 +12,7 @@ mod migrate;
 mod node_form;
 mod overlord_probe;
 mod tray;
+mod trim;
 
 use std::io::{self, Write};
 use std::path::PathBuf;

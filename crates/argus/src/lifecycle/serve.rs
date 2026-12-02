@@ -69,6 +69,7 @@ pub async fn run(
         std::process::id(),
         mode_label(mode)
     );
+    crate::trim::start();
     let svc = Arc::clone(&server.svc);
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {

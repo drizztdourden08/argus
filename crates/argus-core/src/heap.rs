@@ -8,6 +8,8 @@ struct Stats {
     live: AtomicU64,
     peak: AtomicU64,
     allocs: AtomicU64,
+    trims: AtomicU64,
+    trim_ms: AtomicU64,
 }
 
 impl Stats {
@@ -16,6 +18,8 @@ impl Stats {
             live: AtomicU64::new(0),
             peak: AtomicU64::new(0),
             allocs: AtomicU64::new(0),
+            trims: AtomicU64::new(0),
+            trim_ms: AtomicU64::new(0),
         }
     }
 
@@ -39,6 +43,18 @@ impl Stats {
     fn grow(&self, by: u64) {
         let live = self.live.fetch_add(by, Ordering::Relaxed) + by;
         self.peak.fetch_max(live, Ordering::Relaxed);
+    }
+
+    fn trim(&self, ms: u64) {
+        self.trims.fetch_add(1, Ordering::Relaxed);
+        self.trim_ms.store(ms, Ordering::Relaxed);
+    }
+
+    fn trims(&self) -> (u64, u64) {
+        (
+            self.trims.load(Ordering::Relaxed),
+            self.trim_ms.load(Ordering::Relaxed),
+        )
     }
 
     fn take(&self) -> (u64, u64, u64) {
@@ -72,9 +88,29 @@ pub fn take() -> (u64, u64, u64) {
     HEAP.take()
 }
 
+/// One trim that gave freed memory back to the system took `ms` milliseconds.
+pub fn record_trim(ms: u64) {
+    HEAP.trim(ms);
+}
+
+/// How many trims ran, and how long the last one took in milliseconds.
+#[must_use]
+pub fn trims() -> (u64, u64) {
+    HEAP.trims()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trims_count_and_keep_the_last_duration() {
+        let stats = Stats::new();
+        assert_eq!(stats.trims(), (0, 0));
+        stats.trim(12);
+        stats.trim(5);
+        assert_eq!(stats.trims(), (2, 5));
+    }
 
     #[test]
     fn live_and_peak_follow_the_calls() {
