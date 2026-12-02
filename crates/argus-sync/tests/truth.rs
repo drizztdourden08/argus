@@ -257,6 +257,27 @@ fn a_file_changed_behind_owed_commits_is_merged_backed_up_and_told() {
 }
 
 #[test]
+fn a_doc_the_truth_deleted_stays_deleted_when_the_file_changes_another() {
+    let h = Harness::new();
+    let before = h.file("beta");
+    assert!(before["entries"]["Q-1"].is_object());
+    let mut owed = before.clone();
+    owed["entries"].as_object_mut().expect("entries").remove("Q-1");
+    h.crash_with("beta", &before, &owed);
+    let mut outside = before.clone();
+    outside["items"]["I-1"]["title"] = json!("file side, and a much longer title than before");
+    save_board(h.home(), &outside).expect("outside save");
+    drop(h.start());
+    h.sync.stop_truth();
+    let file = h.file("beta");
+    assert_eq!(file["entries"]["Q-1"], Value::Null);
+    assert_eq!(
+        file["items"]["I-1"]["title"],
+        json!("file side, and a much longer title than before")
+    );
+}
+
+#[test]
 fn stop_flushes_every_board_and_frees_the_locks() {
     let h = Harness::new();
     let _truth = h.start();

@@ -115,7 +115,8 @@ fn marking_an_export_records_the_file_and_the_seq() {
     assert_eq!(state.exported_sha.as_deref(), Some("abc"));
     let unstamped: i64 = c
         .query_row(
-            "SELECT count(*) FROM board_docs WHERE exported_sha IS NULL",
+            "SELECT count(*) FROM board_docs d WHERE NOT EXISTS (SELECT 1 FROM board_exported e \
+             WHERE e.scope = d.scope AND e.coll = d.coll AND e.id = d.id)",
             [],
             |r| r.get(0),
         )

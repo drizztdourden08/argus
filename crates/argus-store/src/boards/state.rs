@@ -58,9 +58,9 @@ fn stamp_docs(conn: &Connection, scope: &str) -> Result<(), StoreError> {
     let rows: Vec<(String, String, String)> = read
         .query_map([scope], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_, _>>()?;
-    let mut write = conn.prepare(
-        "UPDATE board_docs SET exported_sha = ?4 WHERE scope = ?1 AND coll = ?2 AND id = ?3",
-    )?;
+    conn.execute("DELETE FROM board_exported WHERE scope = ?1", [scope])?;
+    let mut write = conn
+        .prepare("INSERT INTO board_exported (scope, coll, id, sha) VALUES (?1, ?2, ?3, ?4)")?;
     for (coll, id, json) in rows {
         let sha = argus_core::config::hex(&Sha1::digest(json.as_bytes()));
         write.execute(params![scope, coll, id, sha])?;

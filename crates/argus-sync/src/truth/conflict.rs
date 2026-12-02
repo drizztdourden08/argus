@@ -53,10 +53,8 @@ fn exported_shas(hub: &Hub, key: &str) -> Result<HashMap<(String, String), Strin
         .opts
         .db
         .with_conn(|conn| {
-            let mut st = conn.prepare(
-                "SELECT coll, id, exported_sha FROM board_docs \
-                 WHERE scope = ?1 AND exported_sha IS NOT NULL",
-            )?;
+            let mut st =
+                conn.prepare("SELECT coll, id, sha FROM board_exported WHERE scope = ?1")?;
             let rows = st.query_map(params![key], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?;
             rows.collect::<Result<HashMap<_, _>, _>>()
         })

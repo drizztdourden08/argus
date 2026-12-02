@@ -92,7 +92,7 @@ fn forget(hub: &Hub, key: &str) -> Result<(), BoardError> {
         .opts
         .db
         .tx(|tx| {
-            for table in ["board_fields", "board_docs", "board_state"] {
+            for table in ["board_fields", "board_docs", "board_exported", "board_state"] {
                 tx.conn()
                     .execute(&format!("DELETE FROM {table} WHERE scope = ?1"), [key])?;
             }
