@@ -44,25 +44,22 @@ fn take(
     stamp: Stamp,
 ) -> Result<Option<Arc<Board>>, BoardError> {
     let owed = !entry.is_clean();
-    let board = match current.filter(|_| owed) {
-        Some(truth) => {
-            let file = Arc::new(file);
-            let merged = conflict::merged(hub, key, gate, &truth, &file)?;
-            let board = persist(hub, key, entry, Some(&truth), merged)?;
-            gate.base = Some(file);
-            hub.mark_dirty(key);
-            board
-        }
-        None => {
-            let before = hub.current(key)?;
-            let board = persist(hub, key, entry, before.as_deref(), file)?;
-            hub.mark_exported(key, stamp, &board)?;
-            entry
-                .flushed
-                .store(entry.committed.load(Ordering::SeqCst), Ordering::SeqCst);
-            gate.base = Some(Arc::clone(&board));
-            board
-        }
+    let board = if let Some(truth) = current.filter(|_| owed) {
+        let file = Arc::new(file);
+        let merged = conflict::merged(hub, key, gate, &truth, &file)?;
+        let board = persist(hub, key, entry, Some(&truth), merged)?;
+        gate.base = Some(file);
+        hub.mark_dirty(key);
+        board
+    } else {
+        let before = hub.current(key)?;
+        let board = persist(hub, key, entry, before.as_deref(), file)?;
+        hub.mark_exported(key, stamp, &board)?;
+        entry
+            .flushed
+            .store(entry.committed.load(Ordering::SeqCst), Ordering::SeqCst);
+        gate.base = Some(Arc::clone(&board));
+        board
     };
     gate.exported = Some(stamp);
     Ok(Some(board))

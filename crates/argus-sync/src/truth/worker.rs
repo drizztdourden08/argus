@@ -48,7 +48,9 @@ fn run(hub: &Hub, rx: &Receiver<Msg>) {
         match rx.recv_timeout(SWEEP) {
             Ok(Msg::Dirty(key)) => {
                 let (keys, stop) = gather(rx, key);
-                keys.iter().for_each(|key| write(hub, key));
+                for key in &keys {
+                    write(hub, key);
+                }
                 if stop {
                     return;
                 }

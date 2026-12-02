@@ -192,7 +192,7 @@ fn changed(state: &Arc<State>, key: String) {
     match state.truth() {
         Some(truth) => {
             drop(tokio::task::spawn_blocking(move || {
-                truth.file_changed(&key)
+                truth.file_changed(&key);
             }));
         }
         None => state.export_key(&key),
