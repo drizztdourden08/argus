@@ -374,7 +374,10 @@ impl LauncherStale {
             ticker.tick().await;
             loop {
                 ticker.tick().await;
-                service.tick();
+                let shared = Arc::clone(&service);
+                if let Err(error) = tokio::task::spawn_blocking(move || shared.tick()).await {
+                    eprintln!("stale launcher tick failed: {error}");
+                }
             }
         })
     }
