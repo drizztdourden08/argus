@@ -13,10 +13,10 @@ pub mod collate;
 pub mod config;
 pub mod counters;
 pub mod error;
-pub mod heap;
 #[cfg(any(test, feature = "testkit"))]
 pub mod fixture;
 pub mod fs;
+pub mod heap;
 mod home_mark;
 pub mod ids;
 pub mod js;
