@@ -37,7 +37,7 @@ impl FsCatalog {
     /// A catalog over the sessions folder of the Desktop app's data folder.
     #[must_use]
     pub fn for_app(app_data: &Path) -> Self {
-        Self::new(app_data.join("claude-code-sessions"))
+        Self::new(sessions_dir(app_data))
     }
 
     fn dir(&self, scope: &Scope) -> Result<PathBuf, String> {
@@ -63,6 +63,11 @@ impl FsCatalog {
 }
 
 /// A single path component: no separators, no dots at the start.
+/// The `claude-code-sessions` folder of the Desktop app's data folder.
+pub(crate) fn sessions_dir(app_data: &Path) -> PathBuf {
+    app_data.join("claude-code-sessions")
+}
+
 fn is_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0'])
 }
@@ -100,7 +105,7 @@ fn read_dirs(path: &Path) -> Result<Vec<fs::DirEntry>, String> {
     }
 }
 
-fn sub_dirs(path: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn sub_dirs(path: &Path) -> Result<Vec<String>, String> {
     let mut names: Vec<String> = read_dirs(path)?
         .iter()
         .filter(|e| e.path().is_dir())

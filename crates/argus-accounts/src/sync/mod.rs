@@ -11,6 +11,7 @@ mod drive;
 pub mod job;
 pub mod onto;
 pub mod review;
+pub mod stamp;
 pub mod steps;
 
 pub use backup::{Manifest, UndoReport, undo};

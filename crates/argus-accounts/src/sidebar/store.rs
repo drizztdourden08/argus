@@ -240,6 +240,11 @@ pub(crate) fn ensure_unlocked(dir: &Path) -> Result<(), String> {
     }
 }
 
+/// The `LevelDB` folder of the sidebar under a Desktop app data folder.
+pub(crate) fn store_dir(app_data: &Path) -> PathBuf {
+    app_data.join("Local Storage").join("leveldb")
+}
+
 /// The sidebar store of one Desktop app data folder.
 pub struct LevelDbSidebar {
     dir: PathBuf,
@@ -249,7 +254,7 @@ impl LevelDbSidebar {
     /// The store under `<app data>\Local Storage\leveldb`.
     #[must_use]
     pub fn new(app_data: &Path) -> Self {
-        Self::at(app_data.join("Local Storage").join("leveldb"))
+        Self::at(store_dir(app_data))
     }
 
     /// The store in the `LevelDB` folder `dir` itself.
