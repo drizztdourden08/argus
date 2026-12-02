@@ -197,7 +197,12 @@ mod tests {
         figures.record(200, 0);
         assert_eq!(
             figures,
-            ScopeStats { runs: 2, last_peak: 200, max_peak: 5000, last_kept: 0 }
+            ScopeStats {
+                runs: 2,
+                last_peak: 200,
+                max_peak: 5000,
+                last_kept: 0
+            }
         );
     }
 

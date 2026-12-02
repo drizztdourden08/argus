@@ -420,8 +420,8 @@ pub(crate) fn start(svc: &Arc<Services>, accounts: &Arc<AccountsService>) {
             if tokio::task::spawn_blocking(move || {
                 argus_core::heap::scope("accounts-drift", || scanning.scan_drift());
             })
-                .await
-                .is_err()
+            .await
+            .is_err()
             {
                 return;
             }

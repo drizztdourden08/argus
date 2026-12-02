@@ -184,9 +184,7 @@ impl State {
         board: Arc<Board>,
         stamp: Option<Stamp>,
     ) -> Result<Exported, ApiError> {
-        argus_core::heap::scope("board-export", || {
-            self.export_unscoped(key, board, stamp)
-        })
+        argus_core::heap::scope("board-export", || self.export_unscoped(key, board, stamp))
     }
 
     fn export_unscoped(

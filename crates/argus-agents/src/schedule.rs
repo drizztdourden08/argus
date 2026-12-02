@@ -38,7 +38,9 @@ pub fn start<T: Tick>(service: Arc<T>) -> ServiceHandle {
             let svc = Arc::clone(&service);
             if let Err(err) = tokio::task::spawn_blocking(move || {
                 argus_core::heap::scope(svc.name(), || svc.run_once());
-            }).await {
+            })
+            .await
+            {
                 tracing::warn!(%err, "agent service poll failed");
             }
         }
