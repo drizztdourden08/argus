@@ -2,8 +2,11 @@
 //! ended agent records and almost nobody reads them; parsed they are most of its memory. The
 //! archive keeps each one as two compact texts: the slim record the readers use (the fields of
 //! [`ENDED_KEYS`] plus a few more) and the whole record, so an export can still build the exact
-//! doc. It also keeps, for each item, the latest stamp of any archived agent that works on it.
+//! doc. It also keeps, for each item, the latest stamp of any archived agent that works on it,
+//! and a typed [`Brief`] of each agent, so a reader that filters the archive parses only the
+//! records that pass.
 
+mod brief;
 mod split;
 
 use std::collections::HashMap;
@@ -13,6 +16,7 @@ use serde_json::{Map, Value};
 use crate::Board;
 use crate::json::map_mut;
 
+pub use brief::Brief;
 pub use split::{GRACE_MS, split};
 
 /// One record of an `agents` collection.
@@ -52,7 +56,7 @@ pub const ENDED_KEYS: [&str; 23] = [
 const EXTRA_KEYS: [&str; 2] = ["items", "updatedAt"];
 
 struct Entry {
-    id: Box<str>,
+    brief: Brief,
     slim: Box<str>,
     raw: Box<str>,
 }
@@ -81,7 +85,7 @@ impl AgentArchive {
         let index = entries
             .iter()
             .enumerate()
-            .map(|(at, e)| (e.id.clone(), at))
+            .map(|(at, e)| (Box::from(e.brief.id()), at))
             .collect();
         AgentArchive {
             entries,
@@ -112,8 +116,14 @@ impl AgentArchive {
     pub fn slim(&self) -> impl Iterator<Item = (&str, Record)> {
         self.entries.iter().filter_map(|e| {
             let record = serde_json::from_str::<Record>(&e.slim).ok()?;
-            Some((&*e.id, record))
+            Some((e.brief.id(), record))
         })
+    }
+
+    /// The filter fields of every archived agent, in the order the board held them. Nothing is
+    /// parsed.
+    pub fn briefs(&self) -> impl Iterator<Item = &Brief> {
+        self.entries.iter().map(|e| &e.brief)
     }
 
     /// One archived agent as a slim record.
@@ -142,7 +152,7 @@ impl AgentArchive {
         let agents = map_mut(board, "agents");
         for entry in &self.entries {
             if let Ok(record) = serde_json::from_str::<Value>(&entry.raw) {
-                agents.insert(entry.id.to_string(), record);
+                agents.insert(entry.brief.id().to_owned(), record);
             }
         }
     }

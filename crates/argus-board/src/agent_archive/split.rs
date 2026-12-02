@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use argus_core::clock::parse_ms;
 use serde_json::Value;
 
-use super::{AgentArchive, Entry, Record, slim_keys};
+use super::{AgentArchive, Brief, Entry, Record, slim_keys};
 use crate::Board;
 
 /// An agent that ended this long ago (milliseconds) or less stays in the board.
@@ -54,14 +54,14 @@ struct Builder {
 }
 
 impl Builder {
-    fn add(&mut self, id: String, rec: &Value) {
+    fn add(&mut self, id: &str, rec: &Value) {
         if let Some((item, latest)) = item_stamp(rec) {
             let slot = self.last.entry(item.into()).or_insert(0);
             *slot = (*slot).max(latest);
         }
         let slim = serde_json::to_string(&slim_of(rec)).unwrap_or_default();
         self.entries.push(Entry {
-            id: id.into(),
+            brief: Brief::of(id, rec),
             slim: slim.into(),
             raw: rec.to_string().into(),
         });
@@ -84,7 +84,7 @@ pub fn split(mut board: Board, now: i64) -> (Board, AgentArchive) {
     let mut archive = Builder::default();
     for (id, rec) in all {
         if is_old_ended(&rec, now) {
-            archive.add(id, &rec);
+            archive.add(&id, &rec);
         } else {
             agents.insert(id, rec);
         }
@@ -148,6 +148,16 @@ mod tests {
         let (_, archive) = split(board(), NOW);
         assert_eq!(archive.last_for_item("I-1"), NOW - 2 * GRACE_MS);
         assert_eq!(archive.last_for_item("I-2"), 0);
+    }
+
+    #[test]
+    fn every_archived_agent_has_a_brief_in_board_order() {
+        let (_, archive) = split(board(), NOW);
+        let briefs: Vec<(&str, Option<&str>)> = archive
+            .briefs()
+            .map(|b| (b.id(), b.text("status")))
+            .collect();
+        assert_eq!(briefs, vec![("A-1", Some("done")), ("A-4", Some("stopped"))]);
     }
 
     #[test]
