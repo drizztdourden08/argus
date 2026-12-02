@@ -173,21 +173,24 @@ impl AgentReaper {
         }
         let mut lines = Vec::new();
         let mut closed = Vec::new();
-        let result = self.ports.store.write_view(project, &has_live_status, &mut |board| {
-            for id in &ids {
-                let idle = board
-                    .agents
-                    .iter()
-                    .find(|a| id_of(a) == id)
-                    .and_then(|a| self.idle_for(a, at, board));
-                let (Some(idle), Some(agent)) = (idle, board.agent_mut(id)) else {
-                    continue;
-                };
-                lines.push(Self::close(project, agent, idle, at));
-                release(board, id, at);
-                closed.push(format!("{project}/{id}"));
-            }
-        });
+        let result = self
+            .ports
+            .store
+            .write_view(project, &has_live_status, &mut |board| {
+                for id in &ids {
+                    let idle = board
+                        .agents
+                        .iter()
+                        .find(|a| id_of(a) == id)
+                        .and_then(|a| self.idle_for(a, at, board));
+                    let (Some(idle), Some(agent)) = (idle, board.agent_mut(id)) else {
+                        continue;
+                    };
+                    lines.push(Self::close(project, agent, idle, at));
+                    release(board, id, at);
+                    closed.push(format!("{project}/{id}"));
+                }
+            });
         if let Err(err) = result {
             tracing::warn!(project, %err, "quiet agents could not be closed");
             return Vec::new();

@@ -246,7 +246,9 @@ mod tests {
                 "A-2": { "id": "A-2", "status": "working", "result": "kept" }
             }
         });
-        let board = board_of(&root, &Arc::default(), &|a| a.text("status") == Some("working"));
+        let board = board_of(&root, &Arc::default(), &|a| {
+            a.text("status") == Some("working")
+        });
         let by_id = |id: &str| board.agents.iter().find(|a| id_of(a) == id).unwrap();
         assert_eq!(by_id("A-1").get("result"), None);
         assert_eq!(by_id("A-1")["transcriptFile"], "a");
@@ -345,12 +347,16 @@ mod tests {
     fn a_write_copies_only_the_agents_asked_whole_and_leaves_the_file_as_it_was() {
         let mut root = file();
         let mut seen = Vec::new();
-        write_in(&mut root, &|a| a.text("status") == Some("working"), &mut |board| {
-            seen.extend(board.agents.iter().map(|a| id_of(a).to_owned()));
-            let old = board.old.iter().filter_map(|a| a.text("id"));
-            seen.extend(old.map(str::to_owned));
-            assert_eq!(board.items.len(), 1);
-        });
+        write_in(
+            &mut root,
+            &|a| a.text("status") == Some("working"),
+            &mut |board| {
+                seen.extend(board.agents.iter().map(|a| id_of(a).to_owned()));
+                let old = board.old.iter().filter_map(|a| a.text("id"));
+                seen.extend(old.map(str::to_owned));
+                assert_eq!(board.items.len(), 1);
+            },
+        );
         assert_eq!(seen, vec!["A-2", "A-1", "A-3"]);
         assert_eq!(root, file());
     }

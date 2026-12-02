@@ -170,7 +170,8 @@ impl BoardStore for JsonBoards {
         if let Some(mirror) = locked(&self.mirrors).get(project) {
             return Some(mirror.clone());
         }
-        self.read_root(project).map(|root| split_board(&root, whole))
+        self.read_root(project)
+            .map(|root| split_board(&root, whole))
     }
 
     fn write(&self, project: &str, change: &mut dyn FnMut(&mut Board)) -> Result<(), AgentsError> {

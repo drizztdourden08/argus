@@ -501,7 +501,11 @@ fn an_old_hook_record_ended_days_ago_is_still_the_keeper_of_its_claude_id() {
     assert_eq!(keeper["name"], json!("controllers-opus"));
     assert_eq!(keeper["item"], json!("I-79"));
     assert_eq!(keeper["leadBound"], json!(true));
-    assert_eq!(keeper["result"], json!("kept"), "the old record is written whole");
+    assert_eq!(
+        keeper["result"],
+        json!("kept"),
+        "the old record is written whole"
+    );
     assert_eq!(keeper["transcriptFile"], json!(file));
 }
 

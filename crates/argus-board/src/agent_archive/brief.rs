@@ -18,7 +18,13 @@ const TEXT_KEYS: [&str; 8] = [
 ];
 
 /// The fields a brief keeps only as set or not, in bit order.
-const FLAG_KEYS: [&str; 5] = ["leadBound", "archivedAt", "deletedAt", "duplicateOf", "lost"];
+const FLAG_KEYS: [&str; 5] = [
+    "leadBound",
+    "archivedAt",
+    "deletedAt",
+    "duplicateOf",
+    "lost",
+];
 
 /// The filter fields of one archived agent.
 #[derive(Debug, Clone, PartialEq, Eq)]

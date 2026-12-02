@@ -157,7 +157,10 @@ mod tests {
             .briefs()
             .map(|b| (b.id(), b.text("status")))
             .collect();
-        assert_eq!(briefs, vec![("A-1", Some("done")), ("A-4", Some("stopped"))]);
+        assert_eq!(
+            briefs,
+            vec![("A-1", Some("done")), ("A-4", Some("stopped"))]
+        );
     }
 
     #[test]

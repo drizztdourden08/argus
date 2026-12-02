@@ -150,7 +150,10 @@ mod tests {
         }});
         let (_, archive) = argus_board::agent_archive::split(root, 1_800_000_000_000);
         let old = OldAgents::from_archive(Arc::new(archive), HashSet::new());
-        let files: Vec<&str> = old.iter().filter_map(|a| a.text("transcriptFile")).collect();
+        let files: Vec<&str> = old
+            .iter()
+            .filter_map(|a| a.text("transcriptFile"))
+            .collect();
         assert_eq!(files, vec!["a"]);
         assert_eq!(old.slim("A-1").unwrap().get("result"), None);
         assert_eq!(OldAgents::default().iter().count(), 0);
