@@ -470,6 +470,10 @@ An env override works for one shell: `$env:COORD_ENGINE = 'node'`. Argus and Nod
 Nothing needs repair. The first failed differential line or board diff after a step is the
 trigger to flip back, then fix, then repeat the step.
 
+Served verbs (P8) roll back the same way: `"coordServer": false` in the dashboard `config.json`,
+or `$env:ARGUS_COORD_LOCAL = '1'` for one shell, runs every verb in the CLI again with no restart.
+The server keeps the board lock only while it flushes, so a local run waits at most one flush.
+
 **Go:** the Overlord agrees the contract once (the keys `coordEngine`, `coordVerbs`, `exe`, the
 exit 120, `ARGUS_COORD_PARENT`, the shim log) and confirms the render reached every project. The
 lead then moves through 3a and 3b on its own. 3c (hooks) needs the Overlord's explicit go,

@@ -261,9 +261,12 @@ How the binary meets it:
   as bytes first, and only a board that contains it is parsed, into a typed peek of
   `threads.*.sessionId` and `status`. The directory order is the OS order, as in Node.
 - Only the target board is parsed in full (`serde_json::Value` with `preserve_order`) and saved
-  once. Node saves on every visit of a known thread, which moves `updatedAt`; Rust does the same
-  for parity. Skipping a save that changes nothing is a later optimization for the lead and the
-  Overlord to agree on, since the dashboard reacts to every save.
+  once. Since I-278 (P4) a mutation that changes nothing saves nothing, in Rust and in Node, so
+  a visit of a known thread no longer moves `updatedAt`.
+- Since P8 (I-288) the served verbs and hooks run inside the server while it is up, against the
+  board truth it holds in memory and SQLite, and the session scan asks that truth. The CLI only
+  starts, sends one request and prints the answer. The file path above stays the fallback when
+  the server is down (architecture.md, "The board truth while the server runs").
 - A bench in WP7 measures p50 and p95 of each hook over 200 runs on a copy of the real home and
   fails above the targets. A miss after these steps leads to the fallback of a slim second binary
   built from `argus-coord` alone (risk 1).

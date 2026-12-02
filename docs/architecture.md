@@ -272,6 +272,43 @@ field Argus does not know, in its order.
 `limits.mjs` table and `OWNER_TEXT_MAX` (50000) live here too. The same crate later serves
 `argus-coord`, so the board semantics exist once in Rust.
 
+#### The board truth while the server runs (P8, I-288)
+
+While `argus start` runs, the truth of each board is in SQLite (`board_docs`, `board_fields`,
+`board_state`, migration 0008), and `board.json` is an export that stays byte for byte what
+`save_board` writes. `argus-sync::truth` installs itself through the seam in
+`argus-board::store::truth` (`install`, `uninstall`, `lookup` by coord home). With a truth
+installed, `read_board`, `with_board` and `with_board_async` go to it; without one they run the
+file code above, unchanged.
+
+- A commit runs under the per-board gate: it holds `board.lock` (content
+  `argus-server <pid> <boot>`), imports the file first if its length or mtime moved since the
+  last export, runs the mutation, writes only the changed rows and hands the board to the
+  flusher. A mutation that changes nothing writes nothing.
+- The flusher writes `board.json` as soon as it can, merging the commits that landed meanwhile,
+  and only when the file still carries the stamp of the last export. Then it releases the lock.
+  Whenever `board.lock` is free, `board.json` equals the truth.
+- `with_board_async` waits for its commit to be flushed. A served verb does not wait.
+- The watcher ignores a change whose stamp is our own last flush and imports any other.
+- On start, before sync, each board is recovered: no state row imports the file; an unchanged
+  file loads the rows or flushes what was not flushed; a changed file with nothing unflushed is
+  imported; both changed are merged per doc by the exported sha (a one-sided change wins, a
+  two-sided one takes the file), both copies are kept as `board.conflict.<stamp>.json`, and the
+  owner is told. On stop every dirty board is flushed and every lock released.
+- An argus CLI never breaks a lock marked by a live server. If that server is dead, a verb
+  refuses with "board <dir> has unsaved server changes; argus start" and a hook skips.
+
+`argus coord` runs inside the server when it can (`POST /api/coord/run`, `argus-coord::client::
+served`): every hook but `listen`, and the thread, dispatch, board, item, test, types, entry,
+action, log, inbox and agent groups. The client checks that `server.pid` names a live process,
+connects within 200 ms and sends the argv, the working folder, stdin and a filtered environment
+(`COORD_*`, `ARGUS_*`, `CLAUDE_CODE_*`, `DASHBOARD_*`, `HOME`, `USERPROFILE`, `USERNAME`). A
+failed connect, a 403, 404, 405, 409 or 503 runs the verb locally. Once the request is sent, a
+lost answer never runs it again: a hook exits 0 silently, any other verb exits 1. The local run
+is forced by `ARGUS_COORD_LOCAL=1` or `"coordServer": false` in the dashboard `config.json`,
+which is also the rollback. Counters: `CoordServed`, `CoordServedMicros`, `TruthCommits`,
+`TruthImports`, `TruthConflicts`, `BoardFlushes`.
+
 ### argus-sync
 
 The Node `src/sync`, DESIGN 4. It implements `Boards`, owns one async queue per scope (every
