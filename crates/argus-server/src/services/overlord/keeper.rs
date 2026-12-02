@@ -183,6 +183,7 @@ async fn pass(svc: &Arc<Services>) {
     let result = try_start(svc);
     svc.overlord.keeper.settle(result);
     report(svc, result);
+    svc.overlord.status.kick();
 }
 
 async fn keep_loop(svc: Arc<Services>) {

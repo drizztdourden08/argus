@@ -51,6 +51,7 @@ pub(crate) fn add(svc: &Services, input: &RuleInput, by: By) -> Result<Rule, Rul
     let id = rules.next_id().map_err(|_| RuleFault::Store)?;
     let rule = create(&id, input, by, now_ms()).map_err(RuleFault::Invalid)?;
     rules.save(&rule).map_err(|_| RuleFault::Store)?;
+    svc.overlord.status.kick();
     Ok(rule)
 }
 
@@ -59,13 +60,17 @@ pub(crate) fn update(svc: &Services, id: &str, change: &RulePatch) -> Result<Rul
     let rules = store(svc)?;
     let rule = patch(&found(&rules, id)?, change, now_ms()).map_err(RuleFault::Invalid)?;
     rules.save(&rule).map_err(|_| RuleFault::Store)?;
+    svc.overlord.status.kick();
     Ok(rule)
 }
 
 /// Removes a rule.
 pub(crate) fn remove(svc: &Services, id: &str) -> Result<(), RuleFault> {
     match store(svc)?.delete(id) {
-        Ok(true) => Ok(()),
+        Ok(true) => {
+            svc.overlord.status.kick();
+            Ok(())
+        }
         Ok(false) => Err(RuleFault::Unknown),
         Err(_) => Err(RuleFault::Store),
     }
@@ -79,6 +84,7 @@ pub(super) fn deliver(svc: &Services, rule: &Rule) -> bool {
 /// Saves the rule after a run (or a skipped one) and writes its activity line.
 pub(super) fn record(svc: &Services, rules: &SqlRules, rule: &Rule, ran: bool) {
     let saved = rules.save(&after_run(rule, now_ms()));
+    svc.overlord.status.kick();
     let text = if ran {
         format!("overlord rule {} ran", rule.id)
     } else {

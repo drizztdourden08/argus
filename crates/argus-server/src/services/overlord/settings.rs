@@ -84,6 +84,7 @@ pub(crate) async fn apply(
     let mut all = fields(change);
     all.extend(limits.fields().map_err(SettingsFault::Invalid)?);
     save_fields(svc, all).map_err(|_| SettingsFault::Storage)?;
+    svc.overlord.status.kick();
     if (config::live(svc), config::budget(svc)) == before || !svc.overlord.up() {
         return Ok(());
     }

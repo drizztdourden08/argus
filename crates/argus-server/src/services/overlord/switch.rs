@@ -190,6 +190,7 @@ pub(crate) async fn switch(svc: &Arc<Services>, to: Mode) -> Result<Switched, Sw
         "overlord mode",
         json!({ "from": from.as_str(), "to": to.as_str() }),
     );
+    svc.overlord.status.kick();
     Ok(Switched {
         from,
         to,
