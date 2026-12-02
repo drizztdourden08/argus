@@ -262,7 +262,10 @@ fn a_doc_the_truth_deleted_stays_deleted_when_the_file_changes_another() {
     let before = h.file("beta");
     assert!(before["entries"]["Q-1"].is_object());
     let mut owed = before.clone();
-    owed["entries"].as_object_mut().expect("entries").remove("Q-1");
+    owed["entries"]
+        .as_object_mut()
+        .expect("entries")
+        .remove("Q-1");
     h.crash_with("beta", &before, &owed);
     let mut outside = before.clone();
     outside["items"]["I-1"]["title"] = json!("file side, and a much longer title than before");

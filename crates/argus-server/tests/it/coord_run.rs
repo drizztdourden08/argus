@@ -98,7 +98,10 @@ async fn a_hook_reads_its_payload_from_the_stdin_of_the_request() {
     assert!(served.1.contains("placeholder thread"), "{}", served.1);
     // The served visit put the session on the board, so the same payload run in process again
     // finds it there and says nothing: the server read the session from the request's stdin.
-    assert_eq!(local(&rig, &argv, &payload), (0, String::new(), String::new()));
+    assert_eq!(
+        local(&rig, &argv, &payload),
+        (0, String::new(), String::new())
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
