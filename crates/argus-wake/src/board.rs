@@ -395,7 +395,9 @@ impl BoardView {
         }
     }
 
-    /// The ids of the messages waiting for a thread.(&self, thread: &str) -> Vec<String> {
+    /// The ids of the messages waiting for a thread.
+    #[must_use]
+    pub fn inbox_ids(&self, thread: &str) -> Vec<String> {
         self.inbox
             .get(thread)
             .map(|list| {

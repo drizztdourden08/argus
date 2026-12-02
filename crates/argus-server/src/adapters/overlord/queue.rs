@@ -59,15 +59,12 @@ fn stalls(svc: &Services) -> Vec<Value> {
 
 fn notices(svc: &Services) -> Vec<Value> {
     let id = overlord_key(&svc.paths.coord_home);
-    let board = svc
-        .boards()
-        .board(&id)
-        .or_else(|| {
-            read_board(&svc.paths.coord_home, &id)
-                .ok()
-                .flatten()
-                .map(Arc::new)
-        });
+    let board = svc.boards().board(&id).or_else(|| {
+        read_board(&svc.paths.coord_home, &id)
+            .ok()
+            .flatten()
+            .map(Arc::new)
+    });
     board.map(|b| notice_rows(&b)).unwrap_or_default()
 }
 
