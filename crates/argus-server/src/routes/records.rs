@@ -17,57 +17,23 @@
 use std::sync::Arc;
 
 use argus_core::ApiError;
-use argus_core::remote::{ModeSource, ci_roots, syncs};
-use argus_records::checks::{CheckRun, run_json};
-use argus_records::replay_of;
 use axum::http::header;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::blocking::blocking;
-use super::params::{key, known_keys, records};
+use super::params::{key, records};
 use crate::adapters::check_links::CheckLinks;
 use crate::reply::{bytes_reply, json_reply};
 use crate::router::Reply;
-use crate::{Ctx, Router, Services};
+use crate::services::records::side::{remote_body, row_of};
+use crate::{Ctx, Router};
 
 /// The most of a log sent: the end of it when it is longer.
 const LOG_MAX: u64 = 4 * 1024 * 1024;
 
-fn pending_prs(svc: &Services, keys: &[String]) -> usize {
-    let boards = svc.boards();
-    let waiting = |pr: &&Value| replay_of(pr).is_some_and(|r| r.is_pending());
-    keys.iter()
-        .filter_map(|k| boards.board(k))
-        .map(|board| {
-            let prs = board["prs"].as_object();
-            prs.map_or(0, |m| m.values().filter(waiting).count())
-        })
-        .sum()
-}
-
 async fn remote(ctx: Ctx) -> Reply {
     let svc = Arc::clone(&ctx.svc);
-    let keys: Vec<String> = known_keys(&ctx).into_iter().collect();
-    let counts = blocking(move || {
-        let records = svc.records.as_ref();
-        json!({
-            "prs": pending_prs(&svc, &keys),
-            "releases": records.map_or(0, |r| r.releases.pending()),
-            "packages": records.map_or(0, |r| r.registry.pending()),
-            "checks": records.map_or(0, |r| r.checks.pending()),
-        })
-    })
-    .await?;
-    let mode = ctx.svc.remote.mode().as_str();
-    let roots: Map<String, Value> = ci_roots(&ctx.svc.paths.coord_home)
-        .into_iter()
-        .map(|(key, dir)| (key, json!(dir)))
-        .collect();
-    let last: Map<String, Value> = syncs(&ctx.svc.paths.coord_home)
-        .into_iter()
-        .map(|(key, record)| (key, record.to_json()))
-        .collect();
-    let body = json!({ "mode": mode, "replay": counts, "ciRoots": roots, "syncs": last });
+    let body = blocking(move || remote_body(&svc)).await?;
     Ok(json_reply(200, &body))
 }
 
@@ -81,18 +47,6 @@ async fn project_releases(ctx: Ctx) -> Reply {
     let (records, key) = (records(&ctx)?, key(&ctx)?);
     let channels = blocking(move || records.releases.channels_json(&key)).await?;
     Ok(json_reply(200, &json!({ "channels": channels })))
-}
-
-/// A run as the API shows it, with `run`: the `R-n` of the run engine that made it, or null. A
-/// run the guard failed (it changed tracked files) is `failed` with the note in `guardNote`.
-fn row_of(run: &CheckRun, links: &CheckLinks) -> Value {
-    let mut row = run_json(run);
-    row["run"] = json!(links.run_of(&run.project, &run.run_id));
-    if let Some(note) = links.flag_of(&run.project, &run.run_id) {
-        row["status"] = json!("failed");
-        row["guardNote"] = json!(note);
-    }
-    row
 }
 
 async fn checks(ctx: Ctx) -> Reply {

@@ -39,6 +39,16 @@ pub(crate) fn put(svc: &Services, coll: Coll, id: &str, body: Value) {
     }
 }
 
+/// Sets every doc in `all` and deletes the rows of `colls` that `all` no longer has, in one
+/// write of `_portfolio`; the store skips what did not change.
+pub(crate) fn put_all(svc: &Services, colls: &[Coll], all: Vec<DocChange>) {
+    if let Err(e) = svc.db.docs().replace(PORTFOLIO, colls, all) {
+        let names: Vec<&str> = colls.iter().map(|c| c.as_str()).collect();
+        let detail = json!({ "colls": names, "error": e.to_string() });
+        svc.log.warn("side docs not written", detail);
+    }
+}
+
 /// Starts the publisher `name`: after each kick, and once now, it runs `publish` on a blocking
 /// thread. `Tasks::abort(name)` ends it at stop.
 pub(crate) fn start(
