@@ -1,10 +1,11 @@
 //! The boards as the sub-agent services see them: the projects, the agents and threads of the
 //! exported copy, and a write under the board lock on the project's queue.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use argus_agents::board::{put_back, records};
-use argus_agents::record::{Record, filled};
+use argus_agents::record::{Record, filled, id_of};
 use argus_agents::{AgentsError, Board, BoardStore};
 use argus_board::roles;
 use argus_board::store::{LockWait, with_board_async};
@@ -66,9 +67,18 @@ fn write_board_of(root: &Value) -> Board {
     }
 }
 
-/// The documents of `after` that are not as they were in `before`.
-fn changed(before: &[Record], after: &[Record]) -> Vec<Record> {
-    let differs = |doc: &&Record| !before.iter().any(|b| b == *doc);
+/// The documents of `after` that are not as the collection `name` of `root` holds them, found by
+/// id in one pass over the stored records.
+fn changed(root: &Value, name: &str, after: &[Record]) -> Vec<Record> {
+    let stored: HashMap<&str, &Record> = root
+        .get(name)
+        .and_then(Value::as_object)
+        .map(|docs| docs.values().filter_map(Value::as_object))
+        .into_iter()
+        .flatten()
+        .map(|doc| (id_of(doc), doc))
+        .collect();
+    let differs = |doc: &&Record| stored.get(id_of(doc)).is_none_or(|kept| *kept != *doc);
     after.iter().filter(differs).cloned().collect()
 }
 
@@ -94,12 +104,16 @@ impl BoardStore for AgentBoards {
 
     fn write(&self, key: &str, change: &mut dyn FnMut(&mut Board)) -> Result<(), AgentsError> {
         let job = with_board_async(&self.home, key, LockWait::default(), |root| {
-            let before = write_board_of(root);
-            let mut board = before.clone();
+            let mut board = write_board_of(root);
             change(&mut board);
-            put_back(root, "agents", &changed(&before.agents, &board.agents));
-            put_back(root, "threads", &changed(&before.threads, &board.threads));
-            put_back(root, "items", &changed(&before.items, &board.items));
+            for (name, after) in [
+                ("agents", &board.agents),
+                ("threads", &board.threads),
+                ("items", &board.items),
+            ] {
+                let patched = changed(root, name, after);
+                put_back(root, name, &patched);
+            }
             Ok(())
         });
         self.runtime
@@ -131,5 +145,34 @@ mod tests {
     #[test]
     fn a_board_without_agents_gives_none() {
         assert_eq!(transcript_agents_of(&json!({})).len(), 0);
+    }
+
+    #[test]
+    fn one_patched_agent_among_many_is_the_only_one_written() {
+        let docs: Vec<Value> = (0..2561)
+            .map(|n| json!({ "id": format!("A-{n}"), "status": "running" }))
+            .collect();
+        let mut root = json!({ "agents": {} });
+        for doc in &docs {
+            root["agents"][doc["id"].as_str().unwrap()] = doc.clone();
+        }
+        let mut after = records(&root, "agents");
+        after[1200].insert("status".to_owned(), json!("done"));
+        let patched = changed(&root, "agents", &after);
+        assert_eq!(patched.len(), 1);
+        assert_eq!(patched[0]["id"], "A-1200");
+        assert_eq!(changed(&root, "agents", &records(&root, "agents")).len(), 0);
+    }
+
+    #[test]
+    fn a_new_record_counts_as_changed() {
+        let root = json!({ "threads": { "T-1": { "id": "T-1" } } });
+        let after = vec![
+            json!({ "id": "T-1" }).as_object().cloned().unwrap(),
+            json!({ "id": "T-2" }).as_object().cloned().unwrap(),
+        ];
+        let patched = changed(&root, "threads", &after);
+        assert_eq!(patched.len(), 1);
+        assert_eq!(patched[0]["id"], "T-2");
     }
 }
