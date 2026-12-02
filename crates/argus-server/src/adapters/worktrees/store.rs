@@ -74,7 +74,8 @@ impl WorktreeStore for BoardWorktrees {
     }
 
     fn board(&self, project: &str) -> Option<BoardFacts> {
-        let mut facts = facts_of(&self.boards.board(project)?);
+        let board = self.boards.board(project)?;
+        let mut facts = facts_of(&board);
         facts.rules.extend(self.auto.of(&self.boards, project));
         Some(facts)
     }
