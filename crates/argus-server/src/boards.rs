@@ -6,6 +6,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use argus_board::Board;
+use argus_board::deps::BoardSource;
+use argus_board::error::BoardError;
 use argus_board::roles;
 use argus_board::store::{board_path, read_board};
 use argus_core::boards::Role;
@@ -101,6 +103,21 @@ impl BoardReader {
     pub fn lead(&self, key: &str) -> Option<String> {
         let board = self.board(key)?;
         lead_in(&board)
+    }
+}
+
+/// The boards the dependency calls decide from: the sync service's shared copy, else the file.
+/// A file that cannot be read is an error, never a missing board, so a reconcile does not take a
+/// damaged board for a gone one.
+pub struct CachedBoards(pub BoardReader);
+
+impl BoardSource for CachedBoards {
+    fn board(&self, key: &str) -> Result<Option<Arc<Board>>, BoardError> {
+        let kept = self.0.sync.as_ref().and_then(|s| s.board(key));
+        if kept.is_some() {
+            return Ok(kept);
+        }
+        Ok(read_board(&self.0.coord_home, key)?.map(Arc::new))
     }
 }
 
