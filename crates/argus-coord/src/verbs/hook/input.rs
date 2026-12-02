@@ -40,7 +40,10 @@ pub fn folder_or_ancestor(input: &Value, base: &Path) -> Option<PathBuf> {
         return Some(dir);
     }
     let wanted = resolve(base, Path::new(input["cwd"].as_str()?));
-    wanted.ancestors().find(|a| a.exists()).map(Path::to_path_buf)
+    wanted
+        .ancestors()
+        .find(|a| a.exists())
+        .map(Path::to_path_buf)
 }
 
 /// `clip` of `hook.mjs`: a text trimmed and cut to `max` UTF-16 units; anything else is empty.

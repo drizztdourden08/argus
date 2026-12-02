@@ -94,7 +94,8 @@ fn a_worktree_agent_whose_folder_is_not_made_yet_binds_to_its_dispatch() {
     let dir = f.home.path().join("session-files");
     let sub = dir.join(LEAD).join("subagents");
     fs::create_dir_all(&sub).unwrap();
-    let line = json!({ "type": "user", "message": { "role": "user", "content": prompt_of(KINDS[2].0) } });
+    let line =
+        json!({ "type": "user", "message": { "role": "user", "content": prompt_of(KINDS[2].0) } });
     fs::write(sub.join("agent-wt-1.jsonl"), format!("{line}\n")).unwrap();
     let later = f.home.path().join("worktrees").join("agent-wt-1");
     let body = json!({
