@@ -154,3 +154,19 @@ async fn while_the_board_recovers_the_route_answers_503() {
         200
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn in_shadow_mode_the_route_answers_503() {
+    let server = TestServer::start(TestOptions {
+        seed: true,
+        shadow: true,
+        ..TestOptions::default()
+    })
+    .await;
+    let rig = Rig {
+        server,
+        checkout: tempfile::tempdir().expect("checkout"),
+    };
+    let reply = post(&rig, &body(&rig, &["item", "list"], "", &home_of(&rig))).await;
+    assert_eq!(reply.status, 503, "{}", reply.text());
+}

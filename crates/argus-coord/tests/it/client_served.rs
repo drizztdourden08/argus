@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crate::common::Home;
-use argus_coord::client::served::serve_within;
+use argus_coord::client::served::{HOOK_REPLY_TIMEOUT, REPLY_TIMEOUT, reply_limit, serve_within};
 use argus_coord::client::served_guard::set_in_truth_commit;
 use argus_coord::client::served_protocol::filter_env;
 use argus_coord::{Capture, Env, Invocation, cli::is_served};
@@ -214,4 +214,11 @@ fn a_timeout_after_the_send_never_runs_locally() {
     let (mut hook, out) = call(&h, h.env(), &["hook", "tool"], "{}");
     assert_eq!(serve_within(&mut hook, CONNECT, REPLY), Some(0));
     assert_eq!(out.text().len(), 0);
+}
+
+#[test]
+fn a_hook_waits_three_seconds_and_a_verb_two_minutes() {
+    assert_eq!(reply_limit(&words(&["hook", "tool"])), HOOK_REPLY_TIMEOUT);
+    assert_eq!(HOOK_REPLY_TIMEOUT, Duration::from_secs(3));
+    assert_eq!(reply_limit(&words(&["item", "list"])), REPLY_TIMEOUT);
 }

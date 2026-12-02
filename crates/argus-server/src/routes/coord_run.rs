@@ -5,7 +5,8 @@
 //! runs the verb on the files. At most [`SLOTS`] calls run at once, each on a blocking thread.
 
 use std::path::Path;
-use std::time::Instant;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 use argus_coord::cli::is_served;
 use argus_coord::client::served_protocol::{
@@ -27,6 +28,12 @@ const SLOTS: usize = 16;
 
 /// The largest request: a hook payload rides in it.
 const MAX_BYTES: usize = 16 * 1024 * 1024;
+
+/// How long a call waits for a slot before the client runs it on the files.
+const SLOT_WAIT: Duration = Duration::from_secs(2);
+
+/// How long a stop waits for the running calls to finish.
+const DRAIN_WAIT: Duration = Duration::from_secs(10);
 
 static RUNNING: Semaphore = Semaphore::const_new(SLOTS);
 
@@ -71,7 +78,10 @@ fn admitted(svc: &Services, req: &ServedRequest) -> Result<(), ApiError> {
     if !same_dir(Path::new(&req.home), &svc.paths.coord_home) {
         return Err(refused(ErrorCode::Conflict, "another coord home"));
     }
-    if !svc.coord_ready.load(std::sync::atomic::Ordering::SeqCst) {
+    if !svc.board_writes {
+        return Err(ApiError::unavailable("the server is in shadow mode"));
+    }
+    if !svc.coord_ready.load(Ordering::SeqCst) {
         return Err(ApiError::unavailable("the board is recovering"));
     }
     Ok(())
@@ -106,10 +116,20 @@ async fn run(ctx: Ctx) -> Reply {
     let req: ServedRequest = serde_json::from_value(body)
         .map_err(|e| ApiError::bad_request(format!("invalid body: {e}")))?;
     admitted(&ctx.svc, &req)?;
-    let _slot = RUNNING.acquire().await.map_err(|_| ApiError::internal())?;
+    let slot = tokio::time::timeout(SLOT_WAIT, RUNNING.acquire())
+        .await
+        .map_err(|_| ApiError::unavailable("every slot of coord run is busy"))?;
+    let _slot = slot.map_err(|_| ApiError::internal())?;
     let reply = blocking(move || execute(&req)).await?;
     let value = to_value(&reply).map_err(|_| ApiError::internal())?;
     Ok(json_reply(200, &value))
+}
+
+/// Before the truth stops: refuses new calls, then waits (bounded) for the running ones to end.
+pub(crate) async fn quiesce(svc: &Services) {
+    svc.coord_ready.store(false, Ordering::SeqCst);
+    let all = u32::try_from(SLOTS).unwrap_or(u32::MAX);
+    let _drained = tokio::time::timeout(DRAIN_WAIT, RUNNING.acquire_many(all)).await;
 }
 
 /// Registers the coord route.

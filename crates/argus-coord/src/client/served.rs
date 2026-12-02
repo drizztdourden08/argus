@@ -24,6 +24,9 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_millis(200);
 /// How long a served call may run.
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// How long a hook may wait: a hook never holds a Claude session.
+pub const HOOK_REPLY_TIMEOUT: Duration = Duration::from_secs(3);
+
 /// Statuses that prove nothing ran: another home or version, recovery, a gate refusal, a server
 /// without the route.
 const NOTHING_RAN: [u16; 5] = [403, 404, 405, 409, 503];
@@ -162,5 +165,15 @@ pub fn serve_within(inv: &mut Invocation, connect: Duration, reply: Duration) ->
 
 /// [`serve_within`] with the standard limits.
 pub fn serve(inv: &mut Invocation) -> Option<i32> {
-    serve_within(inv, CONNECT_TIMEOUT, REPLY_TIMEOUT)
+    serve_within(inv, CONNECT_TIMEOUT, reply_limit(&inv.argv))
+}
+
+/// The reply limit of a call: short for a hook, long for any other verb.
+#[must_use]
+pub fn reply_limit(argv: &[String]) -> Duration {
+    if is_hook(argv) {
+        HOOK_REPLY_TIMEOUT
+    } else {
+        REPLY_TIMEOUT
+    }
 }

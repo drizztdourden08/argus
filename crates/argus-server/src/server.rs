@@ -306,7 +306,7 @@ fn assemble(core: Core, opts: &ServeOptions) -> Result<Services, ServeError> {
         streams: Arc::new(AtomicUsize::new(0)),
         codes: LoginCodes::default(),
         stop: CancellationToken::new(),
-        coord_ready: AtomicBool::new(true),
+        coord_ready: AtomicBool::new(false),
         tasks: Tasks::new(opts),
         port: AtomicU16::new(0),
         names: OnceLock::new(),
@@ -411,6 +411,7 @@ async fn run(listener: TcpListener, doors: Vec<TcpListener>, svc: Arc<Services>)
     for at_door in at_doors {
         at_door.abort();
     }
+    routes::coord_run::quiesce(&svc).await;
     close(&svc);
 }
 
