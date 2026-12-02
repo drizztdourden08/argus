@@ -5,7 +5,7 @@
 use crate::common::{Home, coord};
 use argus_core::remote::{ci_root_of, ci_roots};
 use argus_core::remote_state::{LOCAL, REMOTE, read_state};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const FROZEN: &str = "GitHub is not used: no gh, no API, no push, no publish, no GitHub registry.";
 
@@ -203,10 +203,10 @@ fn synced_records_the_project_sync_and_the_status_lists_it() {
     assert_eq!(record["note"], note);
     assert_eq!(
         ran.out,
-        format!("remote sync of demo recorded at {at}: {note}. Due again in 24 h.\n")
+        format!("remote sync of demo recorded at {at}: {note}. Sync 1 of 5 today.\n")
     );
     let status = coord(&["remote", "status"], home.env(), &cwd);
-    let listed = format!("\nlast remote sync per lead:\n  demo: {at} ({note})\n");
+    let listed = format!("\nlast remote sync per lead:\n  demo: {at}, 1 of 5 today ({note})\n");
     assert!(status.out.ends_with(&listed), "{}", status.out);
     assert_eq!(read_state(&home.coord_home()).syncs.len(), 1);
 }
@@ -224,7 +224,7 @@ fn a_sync_without_a_note_says_so_and_a_mode_switch_keeps_the_records() {
     let at = record["at"].as_str().unwrap();
     assert_eq!(
         ran.out,
-        format!("remote sync of demo recorded at {at}. Due again in 24 h.\n")
+        format!("remote sync of demo recorded at {at}. Sync 1 of 5 today.\n")
     );
     let env = home.env();
     let to_remote = coord(&["remote", "remote", "--as", "owner"], env.clone(), &cwd);
@@ -258,4 +258,44 @@ fn synced_without_a_project_is_refused_and_writes_nothing() {
     let ran = coord(&["remote", "synced"], home.env(), &cwd);
     assert_eq!(ran.code, 1);
     assert!(!home.coord_home().join("remote.json").exists());
+}
+
+fn sync_demo(home: &Home) -> String {
+    let cwd = home.folder("checkout");
+    let ran = coord(&["remote", "synced", "--project", "demo"], home.env(), &cwd);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    ran.out
+}
+
+#[test]
+fn every_sync_of_the_day_is_kept_and_counted_against_five() {
+    let home = Home::new();
+    assert!(sync_demo(&home).ends_with(". Sync 1 of 5 today.\n"));
+    let second = sync_demo(&home);
+    let spacing = "Sync 2 of 5 today. 0 min after the one before: space syncs about 60 min apart";
+    assert!(second.contains(spacing), "{second}");
+    for _ in 0..3 {
+        sync_demo(&home);
+    }
+    let sixth = sync_demo(&home);
+    let over = "Sync 6 of 5 today. Over the limit of 5 a day: hold the next sync until tomorrow.";
+    assert!(sixth.contains(over), "{sixth}");
+    let today = file_of(&home)["syncs"]["demo"]["today"].clone();
+    assert_eq!(today.as_array().unwrap().len(), 6);
+    let cwd = home.folder("checkout");
+    let status = coord(&["remote", "status"], home.env(), &cwd);
+    assert!(status.out.contains(", 6 of 5 today"), "{}", status.out);
+}
+
+#[test]
+fn a_sync_of_an_earlier_day_is_not_counted_today() {
+    let home = Home::new();
+    let old = "2020-01-01T12:00:00.000Z";
+    let record = json!({ "at": old, "by": "demo", "note": "", "today": [old] });
+    let file = json!({ "mode": "local", "syncs": { "demo": record } });
+    std::fs::create_dir_all(home.coord_home()).unwrap();
+    std::fs::write(home.coord_home().join("remote.json"), file.to_string()).unwrap();
+    assert!(sync_demo(&home).ends_with(". Sync 1 of 5 today.\n"));
+    let today = file_of(&home)["syncs"]["demo"]["today"].clone();
+    assert_eq!(today.as_array().unwrap().len(), 1);
 }

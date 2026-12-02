@@ -1,15 +1,17 @@
 //! `coord remote [status|local|remote]`, `coord remote ci-root <project> <dir> | --clear` and
 //! `coord remote synced [--note "<what went out>"]`: the GitHub switch of
-//! `<COORD_HOME>/remote.json`, the integration checkout of a project and the lead's daily full
-//! remote sync. `local` freezes every call to GitHub, `remote` is the owner's go; only the owner
-//! sets it. `synced` records `syncs.<project>`: Argus shows it on the board and wakes the lead
-//! when a day passes without one.
+//! `<COORD_HOME>/remote.json`, the integration checkout of a project and a lead's full remote
+//! sync. `local` freezes every call to GitHub, `remote` is the owner's go; only the owner sets
+//! it. `synced` records `syncs.<project>` with the times of the day: at most 5 syncs a day,
+//! ideally an hour apart (a guide, not a stop). Argus shows it on the board.
 
 use std::path::{Path, PathBuf};
 
+use argus_core::clock::{local_offset_seconds, now_ms, parse_ms};
 use argus_core::remote::switch_file;
 use argus_core::remote_state::{
-    LOCAL, REMOTE, State, read_state, record_sync, set_ci_root, write_mode,
+    LOCAL, REMOTE, SYNC_SPACING_MIN, SYNCS_PER_DAY, State, read_state, record_sync, set_ci_root,
+    syncs_on, write_mode,
 };
 
 use crate::cli::resolve::resolve;
@@ -94,7 +96,8 @@ fn sync_list(state: &State) -> String {
             .and_then(serde_json::Value::as_str)
             .filter(|n| !n.is_empty())
             .map_or_else(String::new, |n| format!(" ({n})"));
-        format!("{all}\n  {key}: {at}{note}")
+        let today = syncs_on(sync, now_ms(), local_offset_seconds()).len();
+        format!("{all}\n  {key}: {at}, {today} of {SYNCS_PER_DAY} today{note}")
     });
     format!("last remote sync per lead:{rows}")
 }
@@ -105,8 +108,44 @@ fn status(call: &mut Call<'_>) {
     call.inv.say(&[&text]);
 }
 
-/// `coord remote synced [--note "<what went out>"]`: the lead's daily full remote sync is done
-/// (push, pull requests, packages, releases, deploys).
+/// What the count of the day means: past the limit, under the wanted gap after the one before,
+/// or nothing to say.
+fn limit_line(times: &[String]) -> String {
+    if times.len() > SYNCS_PER_DAY {
+        return format!(
+            " Over the limit of {SYNCS_PER_DAY} a day: hold the next sync until tomorrow."
+        );
+    }
+    let [.., before, last] = times else {
+        return String::new();
+    };
+    let (Some(a), Some(b)) = (parse_ms(before), parse_ms(last)) else {
+        return String::new();
+    };
+    let gap = (b - a + 30_000).div_euclid(60_000);
+    if gap < SYNC_SPACING_MIN {
+        format!(
+            " {gap} min after the one before: space syncs about {SYNC_SPACING_MIN} min apart when you can."
+        )
+    } else {
+        String::new()
+    }
+}
+
+/// The times of the day on a sync record.
+fn today_of(record: &serde_json::Value) -> Vec<String> {
+    record["today"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|t| t.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `coord remote synced [--note "<what went out>"]`: a full remote sync is done (push, pull
+/// requests, packages, releases, deploys). Every sync is recorded, by any lead.
 fn synced(call: &mut Call<'_>) -> Outcome {
     let env = &call.inv.env;
     let project = find_project(env, &call.inv.cwd, &call.options, env.session_id())?;
@@ -124,7 +163,10 @@ fn synced(call: &mut Call<'_>) -> Outcome {
     } else {
         format!(": {}", record["note"].as_str().unwrap_or_default())
     };
-    let line = format!("remote sync of {project} recorded at {at}{tail}. Due again in 24 h.");
+    let today = today_of(&record);
+    let count = format!("Sync {} of {SYNCS_PER_DAY} today.", today.len());
+    let limit = limit_line(&today);
+    let line = format!("remote sync of {project} recorded at {at}{tail}. {count}{limit}");
     call.inv.say(&[&line]);
     Ok(())
 }
