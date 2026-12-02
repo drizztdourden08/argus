@@ -69,6 +69,7 @@ pub(crate) mod side_feed;
 pub(crate) mod stale;
 pub(crate) mod stalls;
 pub(crate) mod sync;
+pub(crate) mod truth;
 pub(crate) mod tasks;
 pub(crate) mod wake;
 pub(crate) mod wake_hook;

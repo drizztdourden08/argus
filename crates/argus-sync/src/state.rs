@@ -17,6 +17,7 @@ use tokio::sync::broadcast;
 use crate::cache::KeyCache;
 use crate::delta::BoardDelta;
 use crate::projects::ProjectsCache;
+use crate::truth::Truth;
 use crate::{Hooks, SyncOptions};
 
 /// Empties `dirty` and `versions`: nothing reads them any more, so every save by the server
@@ -54,6 +55,8 @@ pub(crate) struct State {
     /// always matches what the store holds.
     pub export_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     pub deltas: broadcast::Sender<Arc<BoardDelta>>,
+    /// The truth service, while it owns the boards of the home.
+    pub truth: RwLock<Option<Arc<Truth>>>,
 }
 
 const DELTA_CAPACITY: usize = 256;
@@ -74,7 +77,16 @@ impl State {
             caches: Mutex::new(HashMap::new()),
             export_locks: Mutex::new(HashMap::new()),
             deltas: broadcast::channel(DELTA_CAPACITY).0,
+            truth: RwLock::new(None),
         }
+    }
+
+    /// The truth service, when it is running.
+    pub fn truth(&self) -> Option<Arc<Truth>> {
+        self.truth
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub fn coord_home(&self) -> &Path {

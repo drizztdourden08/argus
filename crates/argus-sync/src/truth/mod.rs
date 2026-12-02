@@ -1,0 +1,121 @@
+//! The board truth of the server: SQLite holds every board, hot boards sit in memory, and
+//! `board.json` is an export the flusher keeps equal to the truth. Whenever a board lock is free
+//! the file equals the truth; a commit takes the lock (marked `argus-server <pid> <boot>`) and
+//! the flush that follows releases it.
+
+mod commit;
+mod conflict;
+mod flush;
+mod gate;
+mod hub;
+mod import;
+mod memory;
+mod recover;
+mod worker;
+
+use std::cell::Cell;
+use std::path::Path;
+use std::sync::{Arc, PoisonError};
+
+use argus_board::Board;
+use argus_board::error::BoardError;
+use argus_board::store::truth::{BoardTruth, Mutation, install, uninstall};
+
+use crate::state::State;
+use hub::Hub;
+
+thread_local! {
+    static DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
+/// True while this thread runs inside a truth commit. The coord HTTP client must refuse to
+/// serve a verb then: a served verb would queue behind the commit it is part of.
+#[must_use]
+pub fn inside_commit() -> bool {
+    DEPTH.with(|d| d.get() > 0)
+}
+
+/// Marks the thread as inside a commit until dropped.
+pub(crate) struct InCommit;
+
+impl InCommit {
+    pub(crate) fn enter() -> InCommit {
+        DEPTH.with(|d| d.set(d.get() + 1));
+        InCommit
+    }
+}
+
+impl Drop for InCommit {
+    fn drop(&mut self) {
+        DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+
+/// What the owner and the activity log hear of a board the truth had to merge.
+pub trait TruthEvents: Send + Sync {
+    /// The file of `key` changed behind the truth; both sides were merged and kept in `backup`.
+    fn conflict(&self, key: &str, backup: &Path);
+}
+
+/// The truth service of one coord home.
+pub struct Truth {
+    hub: Arc<Hub>,
+    worker: worker::Worker,
+}
+
+impl Truth {
+    /// Recovers every board (see `recover`), starts the flusher and installs the truth for the
+    /// coord home of `state`. Run it before the sync service starts.
+    pub(crate) fn start(state: &Arc<State>) -> Arc<Truth> {
+        let (hub, rx) = Hub::new(Arc::clone(state));
+        recover::run(&hub);
+        let worker = worker::Worker::spawn(Arc::clone(&hub), rx);
+        let truth = Arc::new(Truth { hub, worker });
+        install(state.coord_home(), Arc::clone(&truth) as Arc<dyn BoardTruth>);
+        *state.truth.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&truth));
+        truth
+    }
+
+    /// Where conflicts are reported to.
+    pub fn set_events(&self, events: Arc<dyn TruthEvents>) {
+        self.hub.set_events(events);
+    }
+
+    /// Flushes every dirty board, releases every lock and gives the boards back to the files.
+    pub(crate) fn stop(&self) {
+        let state = &self.hub.state;
+        uninstall(state.coord_home());
+        self.worker.stop();
+        self.hub.flush_all();
+        self.hub.release_all();
+        *state.truth.write().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// The watcher saw `board.json` of `key` change: nothing when it is our own flush, else an
+    /// import under the lock.
+    pub(crate) fn file_changed(&self, key: &str) {
+        self.hub.file_changed(key);
+    }
+}
+
+impl BoardTruth for Truth {
+    fn read(&self, key: &str) -> Result<Option<Arc<Board>>, BoardError> {
+        self.hub.read(key)
+    }
+
+    fn mutate(&self, key: &str, create: bool, f: Mutation<'_>) -> Result<(), BoardError> {
+        commit::run(&self.hub, key, create, f)
+    }
+
+    fn seq(&self, key: &str) -> Option<u64> {
+        self.hub.committed(key)
+    }
+
+    fn keys(&self) -> Vec<String> {
+        self.hub.keys()
+    }
+
+    fn flushed(&self, key: &str, seq: u64) -> bool {
+        self.hub.is_flushed(key, seq)
+    }
+}

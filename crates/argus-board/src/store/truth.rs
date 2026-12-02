@@ -47,6 +47,12 @@ pub trait BoardTruth: Send + Sync {
 
     /// Every board key, in the order the file scan lists them.
     fn keys(&self) -> Vec<String>;
+
+    /// Whether commit `seq` of a board is in `board.json` (or a later one is). A truth that
+    /// writes nothing out has everything flushed.
+    fn flushed(&self, _key: &str, _seq: u64) -> bool {
+        true
+    }
 }
 
 type Registry = HashMap<PathBuf, Arc<dyn BoardTruth>>;

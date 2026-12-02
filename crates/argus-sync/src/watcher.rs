@@ -179,10 +179,21 @@ async fn debounce_loop(state: Arc<State>, mut rx: UnboundedReceiver<String>) {
                 let due: Vec<String> = pending.iter().filter(|(_, (_, d))| *d <= now).map(|(k, _)| k.clone()).collect();
                 for key in due {
                     pending.remove(&key);
-                    state.export_key(&key);
+                    changed(&state, key);
                 }
             }
         }
+    }
+}
+
+/// A board file changed: the truth service takes it in (or knows it as its own flush); without
+/// one, the file is exported.
+fn changed(state: &Arc<State>, key: String) {
+    match state.truth() {
+        Some(truth) => {
+            drop(tokio::task::spawn_blocking(move || truth.file_changed(&key)));
+        }
+        None => state.export_key(&key),
     }
 }
 

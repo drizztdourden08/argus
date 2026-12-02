@@ -76,7 +76,12 @@ pub fn read_board_shared(home: &Path, key: &str) -> Result<Option<Arc<Board>>, B
     Ok(read_board_file(home, key)?.map(Arc::new))
 }
 
-fn read_board_file(home: &Path, key: &str) -> Result<Option<Board>, BoardError> {
+/// The board file read and normalized, whatever truth is installed: what a truth imports from
+/// and the file code reads.
+///
+/// # Errors
+/// As [`read_board`].
+pub fn read_board_file(home: &Path, key: &str) -> Result<Option<Board>, BoardError> {
     let file = board_path(home, key);
     let Some(raw) = read_board_text(&file)? else {
         return Ok(None);

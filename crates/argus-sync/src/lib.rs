@@ -19,6 +19,7 @@ mod read;
 mod runs;
 mod service;
 mod state;
+mod truth;
 mod validate;
 mod watcher;
 
@@ -31,4 +32,5 @@ pub use prs::PrApplied;
 pub use queue::ScopeQueue;
 pub use runs::RunsView;
 pub use service::{ProjectRow, Resynced, SyncOptions, SyncService, WatcherHealth};
+pub use truth::{Truth, TruthEvents, inside_commit};
 pub use validate::RESULT_NOTE_REQUIRED;

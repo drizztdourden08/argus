@@ -24,6 +24,7 @@ use crate::projects::Stamp;
 use crate::proofs::{Proof, ProofSource};
 use crate::prs::PrApplied;
 use crate::state::State;
+use crate::truth::Truth;
 use crate::watcher::{self, Watcher, is_board_key};
 use crate::{RunsView, ScopeQueue};
 
@@ -122,6 +123,20 @@ impl SyncService {
         self.state.export_now(PORTFOLIO).await;
         *self.watcher.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(watcher::start(&self.state));
+    }
+
+    /// Makes the truth service the owner of every board of the coord home: recovers each board
+    /// from its rows and file, installs the seam and starts the flusher. Call it before
+    /// [`Self::start`].
+    pub fn start_truth(&self) -> Arc<Truth> {
+        Truth::start(&self.state)
+    }
+
+    /// Flushes every board, releases the locks and gives the boards back to the files.
+    pub fn stop_truth(&self) {
+        if let Some(truth) = self.state.truth() {
+            truth.stop();
+        }
     }
 
     /// The typed changes of every export that changed a doc.

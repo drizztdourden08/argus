@@ -11,7 +11,7 @@ use argus_core::lockfile;
 
 use super::io::{migration_pending, read_board, save_board};
 use super::marker::{Owner, owner_of, pid_alive};
-use super::truth::{lookup, run_once};
+use super::truth::{BoardTruth, lookup, run_once};
 use super::{board_dir, empty_board};
 use crate::Board;
 use crate::error::BoardError;
@@ -22,6 +22,7 @@ const LOCK_STALE: Duration = Duration::from_secs(15);
 const BLOCKING_PAUSE: Duration = Duration::from_millis(50);
 const FIRST_PAUSE: Duration = Duration::from_millis(25);
 const MAX_PAUSE: Duration = Duration::from_millis(200);
+const FLUSH_POLL: Duration = Duration::from_millis(1);
 
 /// A held board lock; dropping it releases the lock.
 #[derive(Debug)]
@@ -150,6 +151,17 @@ impl Default for LockWait {
     }
 }
 
+/// Waits until the file holds the last commit of a board, at most `wait`.
+async fn await_flush(truth: &dyn BoardTruth, key: &str, wait: Duration) {
+    let Some(seq) = truth.seq(key) else {
+        return;
+    };
+    let deadline = Instant::now() + wait;
+    while !truth.flushed(key, seq) && Instant::now() < deadline {
+        tokio::time::sleep(FLUSH_POLL).await;
+    }
+}
+
 /// The server flavour: wait for the lock with timers (25 ms doubling to 200 ms) so the runtime
 /// keeps serving, then read, mutate and save synchronously so nothing interleaves.
 ///
@@ -163,7 +175,9 @@ pub async fn with_board_async<T>(
     f: impl FnOnce(&mut Board) -> Result<T, BoardError>,
 ) -> Result<T, BoardError> {
     if let Some(truth) = lookup(home) {
-        return run_once(truth.as_ref(), key, opts.create, f);
+        let out = run_once(truth.as_ref(), key, opts.create, f)?;
+        await_flush(truth.as_ref(), key, opts.wait).await;
+        return Ok(out);
     }
     let deadline = Instant::now() + opts.wait;
     let mut pause = FIRST_PAUSE;

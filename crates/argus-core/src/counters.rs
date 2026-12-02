@@ -41,9 +41,17 @@ pub enum Counter {
     ExportsUnparsed,
     /// Periodic accounts drift scans skipped because their inputs were unchanged.
     DriftScansSkipped,
+    /// Board commits the truth service made.
+    TruthCommits,
+    /// Board files the truth service imported.
+    TruthImports,
+    /// Imports or flushes that found the file changed behind the truth and merged.
+    TruthConflicts,
+    /// Board files the truth service wrote.
+    BoardFlushes,
 }
 
-const NAMES: [&str; 15] = [
+const NAMES: [&str; 19] = [
     "exports",
     "exportBytesParsed",
     "docsBuilt",
@@ -59,6 +67,10 @@ const NAMES: [&str; 15] = [
     "nativeResponder",
     "exportsUnparsed",
     "driftScansSkipped",
+    "truthCommits",
+    "truthImports",
+    "truthConflicts",
+    "boardFlushes",
 ];
 
 static VALUES: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];

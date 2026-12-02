@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::overlord::{keeper, live, rules_tick, side as overlord_side};
 use super::{
     accounts, activity, agents, cache, deps, notify, procs, records, reminders, runs, stale,
-    stalls, sync, wake, wake_relay, worktrees,
+    stalls, sync, truth, wake, wake_relay, worktrees,
 };
 use crate::{ServeOptions, Services};
 
@@ -38,6 +38,7 @@ pub(crate) async fn start_all(svc: &Arc<Services>) {
     stale::start(svc);
     notify::start(svc);
     deps::start(svc);
+    truth::start(svc);
     sync::start(svc).await;
     agents::start(svc);
     procs::start(svc);
@@ -70,4 +71,5 @@ pub(crate) fn stop_all(svc: &Services) {
     wake::stop(svc);
     runs::stop(svc);
     sync::stop(svc);
+    truth::stop(svc);
 }
