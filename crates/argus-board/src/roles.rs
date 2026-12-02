@@ -46,6 +46,14 @@ type Held = HashMap<(PathBuf, &'static str), (Stamp, Option<String>)>;
 
 static HELD: LazyLock<Mutex<Held>> = LazyLock::new(Mutex::default);
 
+/// Whether a board held a role when the table last had a given stamp, by home, board and role.
+type Answers = HashMap<(PathBuf, String, &'static str), (Stamp, bool)>;
+
+/// Answers kept before the map starts over: boards asked about are few, an odd id must not grow it.
+const ANSWERS_KEPT: usize = 512;
+
+static ANSWERED: LazyLock<Mutex<Answers>> = LazyLock::new(Mutex::default);
+
 fn table_stamp(home: &Path) -> Option<Stamp> {
     let meta = fs::metadata(home.join(TABLE)).ok()?;
     meta.is_file().then_some(())?;
@@ -83,10 +91,27 @@ pub fn id_of(home: &Path, role: Role) -> Option<String> {
 /// Does the board `id` (an id or an alias) hold `role`?
 #[must_use]
 pub fn is_role(home: &Path, id: &str, role: Role) -> bool {
-    if table_present(home) {
-        return table_id(home, id).is_some_and(|b| boards::role(home, &b) == Some(role));
+    if let Some(stamp) = table_stamp(home) {
+        return role_in_table(home, id, role, stamp);
     }
     id == legacy_key(role)
+}
+
+/// The answer from the table, read again only when the table file changed.
+fn role_in_table(home: &Path, id: &str, role: Role, stamp: Stamp) -> bool {
+    let key = (home.to_path_buf(), id.to_owned(), legacy_key(role));
+    let mut held = ANSWERED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((at, answer)) = held.get(&key)
+        && *at == stamp
+    {
+        return *answer;
+    }
+    let answer = table_id(home, id).is_some_and(|b| boards::role(home, &b) == Some(role));
+    if held.len() >= ANSWERS_KEPT {
+        held.clear();
+    }
+    held.insert(key, (stamp, answer));
+    answer
 }
 
 /// Is this the Overlord's board?
@@ -132,6 +157,24 @@ mod overlord_key_tests {
         assert_eq!(overlord_key(dir.path()), "bja1s18");
         std::fs::write(dir.path().join("boards.json"), table("bk2m9x3q")).unwrap();
         assert_eq!(overlord_key(dir.path()), "bk2m9x3q");
+    }
+
+    #[test]
+    fn a_role_answer_follows_the_table_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = |id: &str| {
+            format!(
+                r#"{{"version":1,"state":"active","boards":{{"{id}":
+                {{"name":"Overlord","aliases":["portfolio"],"role":"overlord"}}}}}}"#
+            )
+        };
+        std::fs::write(dir.path().join("boards.json"), table("bja1s18")).unwrap();
+        assert!(is_overlord(dir.path(), "bja1s18"));
+        assert!(is_overlord(dir.path(), "portfolio"));
+        assert!(!is_argus(dir.path(), "bja1s18"));
+        std::fs::write(dir.path().join("boards.json"), table("bk2m9x3q0")).unwrap();
+        assert!(!is_overlord(dir.path(), "bja1s18"));
+        assert!(is_overlord(dir.path(), "bk2m9x3q0"));
     }
 
     #[test]

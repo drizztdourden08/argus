@@ -27,6 +27,7 @@ mod resolve;
 mod roster;
 mod rules;
 mod sight;
+mod source;
 mod transition;
 
 pub use ack::ack;
@@ -35,6 +36,7 @@ pub use error::{DepError, off};
 pub use model::{Dep, DepState, Done, End, Row, Transition, UnknownState, project_of};
 pub use plan::AskRequest;
 pub use query::{ListFilter, Shown, View, by_item, lines, list, show};
-pub use reconcile::{Sweep, reconcile, reconcile_board, sweep};
+pub use reconcile::{Sweep, reconcile, reconcile_board, reconcile_board_from, sweep, sweep_from};
 pub use resolve::{CancelRequest, CloseRequest, ReopenRequest, cancel, close, reopen};
 pub use roster::{BoardRoster, Roster};
+pub use source::{BoardSource, DiskBoards};

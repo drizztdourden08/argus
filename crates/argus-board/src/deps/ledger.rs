@@ -2,6 +2,7 @@
 //! lock, and the one function that moves a dependency from a state to another.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use argus_core::clock::now_iso;
 use argus_core::ids::PORTFOLIO;
@@ -9,20 +10,26 @@ use serde_json::{Value, json};
 
 use super::error::DepError;
 use super::model::{Dep, DepState, Transition};
+use super::source::{BoardSource, DiskBoards};
 use crate::Board;
 use crate::error::{BoardError, refuse};
 use crate::json::{array_mut, doc, doc_mut, section, set};
-use crate::store::{read_board, stamp, with_board};
+use crate::store::{stamp, with_board};
 
 /// The ledger collection.
 pub(crate) const COLL: &str = "deps";
 /// History rows kept per dependency.
 const HISTORY_KEEP: usize = 20;
 
-/// The portfolio board, or an empty ledger when there is none yet.
+/// The portfolio board from a source, or an empty ledger when there is none yet.
+pub(crate) fn read_from(source: &dyn BoardSource) -> Result<Arc<Board>, DepError> {
+    let board = source.board(PORTFOLIO)?;
+    Ok(board.unwrap_or_else(|| Arc::new(json!({ "project": PORTFOLIO, "deps": {} }))))
+}
+
+/// The portfolio board from the file, or an empty ledger when there is none yet.
 pub(crate) fn read(home: &Path) -> Result<Board, DepError> {
-    let board = read_board(home, PORTFOLIO)?;
-    Ok(board.unwrap_or_else(|| json!({ "project": PORTFOLIO, "deps": {} })))
+    read_from(&DiskBoards::new(home)).map(Arc::unwrap_or_clone)
 }
 
 /// Every dependency of a ledger board, oldest first.

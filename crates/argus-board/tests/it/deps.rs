@@ -6,11 +6,11 @@ use std::fs;
 use std::path::Path;
 
 use crate::common::{alpha, post};
-use argus_board::Board;
+use argus_board::{Board, BoardError};
 use argus_board::deps::{
-    AskRequest, BoardRoster, CancelRequest, CloseRequest, DepError, DepState, Done, ListFilter,
-    ReopenRequest, Transition, ask, by_item, cancel, close, list, reconcile, reconcile_board,
-    reopen, show, sweep,
+    AskRequest, BoardRoster, BoardSource, CancelRequest, CloseRequest, DepError, DepState, Done,
+    ListFilter, ReopenRequest, Transition, ask, by_item, cancel, close, list, reconcile,
+    reconcile_board, reconcile_board_from, reopen, show, sweep, sweep_from,
 };
 use argus_board::portfolio::shape;
 use argus_board::store::{board_path, empty_board, read_board, save_board, with_board};
@@ -701,4 +701,41 @@ fn the_ledger_is_exported_to_the_portfolio_scope_and_the_mirrors_survive_a_save(
     assert_eq!(read(h, "alpha")["items"]["I-1"]["waitsOn"][0]["dep"], "D-1");
     assert_eq!("deps".parse::<Coll>(), Ok(Coll::Deps));
     assert!(Coll::ALL.contains(&Coll::Deps));
+}
+
+/// Boards held in memory: what the server's cache is to the dependency calls.
+struct Held(std::collections::HashMap<String, std::sync::Arc<Board>>);
+
+impl Held {
+    fn of(home: &Path, keys: &[&str]) -> Held {
+        Held(
+            keys.iter()
+                .map(|k| ((*k).to_owned(), std::sync::Arc::new(read(home, k))))
+                .collect(),
+        )
+    }
+}
+
+impl BoardSource for Held {
+    fn board(&self, key: &str) -> Result<Option<std::sync::Arc<Board>>, BoardError> {
+        Ok(self.0.get(key).cloned())
+    }
+}
+
+#[test]
+fn a_reconcile_decides_from_the_boards_of_its_source_not_the_files() {
+    let home = world(&["alpha", "beta"]);
+    let h = home.path();
+    asked(h, "alpha", "I-1", "beta");
+    let held = Held::of(h, &["_portfolio", "alpha", "beta"]);
+    set_status(h, "beta", "I-3", "done");
+    let stale = sweep_from(h, &held).expect("swept");
+    assert_eq!(stale.transitions.len(), 0);
+    assert_eq!(stale.failed.len(), 0);
+    let fresh = Held::of(h, &["_portfolio", "alpha", "beta"]);
+    let moved = reconcile_board_from(h, &fresh, "beta").expect("reconciled");
+    assert_eq!(
+        moves(&moved.transitions),
+        [(2, DepState::Open, DepState::Done)]
+    );
 }

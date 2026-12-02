@@ -11,7 +11,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use argus_board::deps::{
-    DepError, Done, Sweep, Transition, ack as ack_dep, off, reconcile_board, sweep,
+    DepError, Done, Sweep, Transition, ack as ack_dep, off, reconcile_board_from, sweep_from,
 };
 use argus_core::ids::PORTFOLIO;
 use argus_core::{ApiError, ErrorCode};
@@ -21,6 +21,7 @@ use tokio::runtime::Handle;
 
 use super::tasks::Timer;
 use crate::Services;
+use crate::boards::CachedBoards;
 
 const TASK: &str = "deps";
 const SWEEP_EVERY: Duration = Duration::from_secs(300);
@@ -154,13 +155,19 @@ fn settle(svc: &Services, what: &str, done: Result<Sweep, DepError>) {
 
 fn reconcile_exported(svc: &Services, key: &str) {
     if enabled(svc) && !svc.stop.is_cancelled() {
-        settle(svc, key, reconcile_board(&svc.paths.coord_home, key));
+        let source = CachedBoards(svc.boards());
+        settle(
+            svc,
+            key,
+            reconcile_board_from(&svc.paths.coord_home, &source, key),
+        );
     }
 }
 
 fn sweep_all(svc: &Services) {
     if enabled(svc) && !svc.stop.is_cancelled() {
-        settle(svc, "sweep", sweep(&svc.paths.coord_home));
+        let source = CachedBoards(svc.boards());
+        settle(svc, "sweep", sweep_from(&svc.paths.coord_home, &source));
     }
 }
 
