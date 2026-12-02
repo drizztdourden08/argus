@@ -3,8 +3,8 @@
 //! that must come out empty. A dry run stops after the plan. Every step goes to a [`StepSink`]
 //! and every phase change to a progress callback.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};

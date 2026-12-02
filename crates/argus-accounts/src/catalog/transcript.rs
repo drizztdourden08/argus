@@ -9,8 +9,8 @@ use std::io::{BufRead, BufReader};
 use std::marker::PhantomData;
 use std::path::Path;
 
-use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::Deserialize;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use super::read::is_uuid;
 
@@ -289,7 +289,11 @@ mod tests {
 
     #[test]
     fn a_chat_of_its_own_messages_is_valid() {
-        assert!(valid(&[&own(U1, "null"), "", &own(U2, &format!("\"{U1}\""))]));
+        assert!(valid(&[
+            &own(U1, "null"),
+            "",
+            &own(U2, &format!("\"{U1}\""))
+        ]));
     }
 
     #[test]
@@ -306,9 +310,8 @@ mod tests {
 
     #[test]
     fn a_foreign_message_needs_uuids_for_the_session_and_the_message() {
-        let no_uuid = format!(
-            r#"{{"type":"user","message":{{}},"sessionId":"{OTHER}","parentUuid":null}}"#
-        );
+        let no_uuid =
+            format!(r#"{{"type":"user","message":{{}},"sessionId":"{OTHER}","parentUuid":null}}"#);
         let bad_session = r#"{"type":"user","message":{},"sessionId":"x","uuid":"y"}"#;
         assert!(!valid(&[&no_uuid, &own(U1, "null")]));
         assert!(!valid(&[bad_session, &own(U1, "null")]));
@@ -334,16 +337,22 @@ mod tests {
     #[test]
     fn a_line_that_is_not_a_json_object_rejects_the_file() {
         let good = own(U1, "null");
-        for bad in ["not json", "[1,2]", "42", "null", "\"text\"", r#"{"a":1} x"#, "{"] {
+        for bad in [
+            "not json",
+            "[1,2]",
+            "42",
+            "null",
+            "\"text\"",
+            r#"{"a":1} x"#,
+            "{",
+        ] {
             assert!(!valid(&[&good, bad]), "{bad}");
         }
     }
 
     #[test]
     fn keys_with_escapes_and_repeats_read_like_a_whole_value() {
-        let escaped = format!(
-            r#"{{"type":"user","message":{{}},"sessionId":"x","uuid":"{U1}"}}"#
-        );
+        let escaped = format!(r#"{{"type":"user","message":{{}},"sessionId":"x","uuid":"{U1}"}}"#);
         let last_wins = format!(
             r#"{{"type":"user","type":"system","message":{{}},"sessionId":"x","uuid":"{U1}"}}"#
         );
