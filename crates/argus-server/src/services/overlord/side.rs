@@ -101,7 +101,11 @@ fn follow_gate(svc: &Arc<Services>) {
 
 fn reads_queue(event: &DocsEvent, board: &str) -> bool {
     let scope = event.scope == board || event.scope == PORTFOLIO;
-    scope && event.changes.iter().any(|c| QUEUE_COLLS.contains(&c.change.coll))
+    scope
+        && event
+            .changes
+            .iter()
+            .any(|c| QUEUE_COLLS.contains(&c.change.coll))
 }
 
 /// Kicks the queue feed when a doc the queue reads changes.

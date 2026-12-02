@@ -18,10 +18,10 @@ use argus_records::replay_of;
 use serde_json::{Map, Value, json};
 
 use super::Records;
+use crate::Services;
 use crate::adapters::check_links::CheckLinks;
 use crate::routes::known_keys_of;
 use crate::services::side_feed::{Feed, put, put_all, start as start_feed};
-use crate::Services;
 
 const RELEASES_TASK: &str = "records-side-releases";
 const CHECKS_TASK: &str = "records-side-checks";
@@ -95,7 +95,13 @@ fn publish_releases(svc: &Services) {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|row| Some(DocChange::set(Coll::Releases, row["project"].as_str()?, row.clone())))
+        .filter_map(|row| {
+            Some(DocChange::set(
+                Coll::Releases,
+                row["project"].as_str()?,
+                row.clone(),
+            ))
+        })
         .collect();
     put_all(svc, &[Coll::Releases], all);
 }

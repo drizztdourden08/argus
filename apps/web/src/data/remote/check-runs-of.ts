@@ -1,7 +1,6 @@
 /* @layer renderer-app @kind logic */
 import type { CheckQuery, CheckRun } from './remote.type';
-
-const MIN_SHORT = 7;
+import { MIN_SHORT } from './check-runs-of.constants';
 
 const numberOf = (run: CheckRun): number => Number(run.id.replace('C-', ''));
 

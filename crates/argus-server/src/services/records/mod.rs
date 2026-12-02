@@ -138,10 +138,7 @@ pub(crate) async fn start(svc: &Arc<Services>) {
     let (releases, checks) = (Arc::clone(&records.releases), Arc::clone(&records.checks));
     let watches = vec![
         FolderWatch::start(releases.root(), Arc::new(on_releases_changed(&records))),
-        FolderWatch::start(
-            checks.root(),
-            Arc::new(on_checks_changed(svc, &records)),
-        ),
+        FolderWatch::start(checks.root(), Arc::new(on_checks_changed(svc, &records))),
     ];
     *records
         .watches
