@@ -130,14 +130,8 @@ impl State {
             Some(p) if self.same_as(&p, &board) => return self.skip(key, p),
             other => other,
         };
-        let mut docs = export_docs_at(self.coord_home(), &board, &|p| {
-            proof_url(key, p["file"].as_str().unwrap_or_default())
-        });
-        if project {
-            self.hooks.overlaid(key, &mut docs);
-        }
+        let docs = self.build_docs(key, project, &board);
         let count = docs.len();
-        counters::add(Counter::DocsBuilt, count as u64);
         let audit = audit_copy(prev.as_ref(), &docs);
         let incremental = prev.is_some();
         let d = diff(prev.as_ref().map(|p| &p.hashes), docs);
@@ -172,18 +166,36 @@ impl State {
         );
         self.emit_delta(key, &applied, board, before);
         if project {
-            if !incremental || !applied.changes.is_empty() {
-                self.announce(key);
-            }
-            if !applied.changes.is_empty() {
-                self.schedule_portfolio();
-            }
+            self.after_project_write(key, incremental, &applied);
         }
         Ok(Exported {
             seq: applied.seq,
             changes: applied.changes.len(),
             docs: count,
         })
+    }
+
+    /// The page docs of a board, with the overlays of a project applied.
+    fn build_docs(&self, key: &str, project: bool, board: &Board) -> Vec<DocChange> {
+        let mut docs = export_docs_at(self.coord_home(), board, &|p| {
+            proof_url(key, p["file"].as_str().unwrap_or_default())
+        });
+        if project {
+            self.hooks.overlaid(key, &mut docs);
+        }
+        counters::add(Counter::DocsBuilt, docs.len() as u64);
+        docs
+    }
+
+    /// Tells the listeners and the portfolio about a project export that changed a doc. The
+    /// first export of a key since start always tells the listeners, so they get a baseline.
+    fn after_project_write(self: &Arc<Self>, key: &str, incremental: bool, applied: &Applied) {
+        if !incremental || !applied.changes.is_empty() {
+            self.announce(key);
+        }
+        if !applied.changes.is_empty() {
+            self.schedule_portfolio();
+        }
     }
 
     /// Whether the board is the one the last export of the key came from. A doc overlay reads

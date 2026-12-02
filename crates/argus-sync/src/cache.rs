@@ -48,7 +48,9 @@ fn hash_value<H: Hasher>(v: &Value, h: &mut H) {
         Value::String(s) => (5u8, s).hash(h),
         Value::Array(a) => {
             (6u8, a.len()).hash(h);
-            a.iter().for_each(|x| hash_value(x, h));
+            for x in a {
+                hash_value(x, h);
+            }
         }
         Value::Object(o) => {
             (7u8, o.len()).hash(h);
