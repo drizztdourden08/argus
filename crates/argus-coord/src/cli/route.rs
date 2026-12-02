@@ -109,9 +109,9 @@ pub fn module_of(verb: &str) -> Option<&'static str> {
 
 /// The modules the server runs in place of the CLI: the work, thread and agent groups. The remote
 /// verbs, `dashboard`, `demo` and anything that starts a process stay on the CLI.
-const SERVED: [&str; 17] = [
-    "thread", "dispatch", "board", "purge", "tick", "sync", "item", "test", "types", "entry",
-    "action", "lock", "log", "inbox", "agent", "build", "launcher",
+const SERVED: [&str; 11] = [
+    "thread", "dispatch", "board", "item", "test", "types", "entry", "action", "log", "inbox",
+    "agent",
 ];
 
 /// Whether the call is a `hook`.
