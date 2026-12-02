@@ -38,6 +38,7 @@ mod timer;
 mod tracker;
 mod tree;
 mod types;
+mod window_hung;
 
 pub use alert_text::{ALERT_TAIL, alert_text};
 pub use alerts::{AlertBook, Due, Pace};
@@ -57,7 +58,7 @@ pub use ports::{
 pub use project::{ProjectFolders, ProjectRoot, normalize_roots};
 pub use publish::HEARTBEAT_MS;
 pub use reaper::{REAP_KIND, REAP_REASON, ReaperConfig};
-pub use responder::{NoResponder, PowerShellResponder};
+pub use responder::{NativeResponder, NoResponder};
 pub use rule::{Match, Rule};
 pub use rulebook::{LoadWarning, RuleBook, RuleChange};
 pub use rules_file::{RULES_FILE, parse_rules_file, rules_file_text};

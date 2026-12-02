@@ -12,7 +12,7 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 
 const DEBOUNCE: Duration = Duration::from_millis(120);
 const MAX_WAIT: Duration = Duration::from_secs(1);
-const SAFETY: Duration = Duration::from_secs(30);
+const SAFETY: Duration = Duration::from_secs(300);
 
 /// What the debounce thread is told.
 enum Msg {

@@ -26,7 +26,7 @@ use crate::Services;
 use crate::boards::CachedBoards;
 
 const TASK: &str = "deps";
-const SWEEP_EVERY: Duration = Duration::from_secs(300);
+const SWEEP_EVERY: Duration = Duration::from_secs(1800);
 
 /// A refusal of the dependency calls as the server's usual error: 400, 404 and 409 carry the
 /// message; any other failure is logged and answered as `internal`.
