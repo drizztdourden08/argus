@@ -68,15 +68,15 @@ describe('S1 the last remote sync stamp', { tags: ['standard'] }, () => {
   });
 });
 
-const answerRemote = (syncs: object) => (call: { path: string }) =>
-  call.path === '/api/remote' ? { body: { mode: 'remote', replay: {}, syncs } } : undefined;
+const remoteInfo = (syncs: object) => ({ remote: { info: { mode: 'remote', replay: {}, syncs } } });
 
 describe('S2 the board header', { tags: ['standard'] }, () => {
   beforeEach(() => vi.stubGlobal('CSS', { supports: () => false }));
 
   const open = async (syncs: object) => {
-    stubApi(answerRemote(syncs));
+    stubApi();
     const { sources } = renderAt('/p/rotp/');
+    await feed(sources, remoteInfo(syncs));
     const board = await liveStream(sources, 'rotp');
     act(() => seedBoard(board, { meta: { board: { project: 'rotp', name: 'RotP', updatedAt: new Date(NOW).toISOString() } } }));
   };
@@ -105,9 +105,9 @@ describe('S2 the overview cards', { tags: ['standard'] }, () => {
   const boards = Object.fromEntries(Object.keys(cards).map((key) => [`BD-${key}`, { key }]));
 
   const open = async (syncs: object) => {
-    stubApi(answerRemote(syncs));
+    stubApi();
     const view = renderAt('/');
-    await feed(view.sources, { cards, boards });
+    await feed(view.sources, { cards, boards, ...remoteInfo(syncs) });
   };
 
   it('show the age with its tone on every started project', async () => {
