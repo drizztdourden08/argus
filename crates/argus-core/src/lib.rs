@@ -11,6 +11,7 @@ pub mod clock;
 pub mod coll;
 pub mod collate;
 pub mod config;
+pub mod counters;
 pub mod error;
 #[cfg(any(test, feature = "testkit"))]
 pub mod fixture;

@@ -89,6 +89,10 @@ async fn health(ctx: Ctx) -> Reply {
     Ok(json_reply(200, &health_body(&ctx.svc)?))
 }
 
+async fn counters(_ctx: Ctx) -> Reply {
+    Ok(json_reply(200, &argus_core::counters::snapshot()))
+}
+
 async fn version(ctx: Ctx) -> Reply {
     let build = ctx.svc.web.build_id();
     let body = json!({
@@ -204,6 +208,7 @@ pub fn register(r: &mut Router) {
         ..RouteOpts::default()
     };
     r.get("/api/health", health);
+    r.get("/api/health/counters", counters);
     r.get("/api/version", version);
     r.get("/api/projects", projects);
     r.post("/api/admin/resync", resync);

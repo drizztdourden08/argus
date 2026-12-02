@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use argus_board::store::{BoardDamage, board_path, normalize, read_board_text};
 use argus_board::{Board, BoardError};
+use argus_core::counters::{self, Counter};
 
 const ATTEMPTS: u32 = 4;
 const PAUSE: Duration = Duration::from_millis(40);
@@ -15,6 +16,8 @@ fn read_once(home: &Path, key: &str) -> Result<Option<Board>, BoardError> {
     let Some(text) = read_board_text(&board_path(home, key))? else {
         return Ok(None);
     };
+    counters::bump(Counter::ExporterReads);
+    counters::add(Counter::ExportBytesParsed, text.len() as u64);
     let mut board: Board = serde_json::from_str(&text)?;
     normalize(&mut board);
     Ok(Some(board))

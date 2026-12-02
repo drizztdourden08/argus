@@ -58,6 +58,7 @@ impl Responder for PowerShellResponder {
         .into_iter()
         .chain([script(pids)])
         .collect::<Vec<_>>();
+        argus_core::counters::bump(argus_core::counters::Counter::SpawnResponder);
         let out = run_hidden("powershell.exe", &args, TIMEOUT)?;
         if out.ok {
             Ok(parse_responding(&out.stdout))

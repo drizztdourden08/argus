@@ -11,6 +11,7 @@ use std::time::Duration;
 use argus_board::Board;
 use argus_board::sync::{PAGE_COLLECTIONS, export_docs_at};
 use argus_core::clock::now_iso;
+use argus_core::counters::{self, Counter};
 use argus_core::ids::PORTFOLIO;
 use argus_core::{ApiError, Coll, DocChange};
 use argus_store::rusqlite::params;
@@ -109,6 +110,7 @@ impl State {
     /// Exports a board already read or just saved, and keeps it as the last good board.
     pub fn export_board(self: &Arc<Self>, key: &str, board: Board) -> Result<Exported, ApiError> {
         let project = key != PORTFOLIO;
+        counters::bump(Counter::Exports);
         let mut docs = export_docs_at(self.coord_home(), &board, &|p| {
             proof_url(key, p["file"].as_str().unwrap_or_default())
         });
@@ -116,6 +118,7 @@ impl State {
             self.hooks.overlaid(key, &mut docs);
         }
         let count = docs.len();
+        counters::add(Counter::DocsBuilt, count as u64);
         let applied = self.opts.db.tx(|tx| {
             keep_foreign(tx, key, project, &mut docs)?;
             let out = tx.replace(key, &colls(project), docs)?;
@@ -124,6 +127,7 @@ impl State {
             }
             Ok(out)
         })?;
+        counters::add(Counter::DocsWritten, applied.changes.len() as u64);
         self.keep_board(key, board);
         if project {
             self.announce(key);

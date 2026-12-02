@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use argus_core::clock::file_stamp;
+use argus_core::counters::{self, Counter};
 use argus_core::fs::{write_atomic_with, write_new};
 use serde_json::Value;
 
@@ -61,6 +62,8 @@ pub fn read_board(home: &Path, key: &str) -> Result<Option<Board>, BoardError> {
     let Some(raw) = read_board_text(&file)? else {
         return Ok(None);
     };
+    counters::bump(Counter::BoardFileReads);
+    counters::add(Counter::BoardFileBytes, raw.len() as u64);
     let mut board: Value = serde_json::from_str(&raw)?;
     if !board.is_object() {
         return Err(refuse(format!(

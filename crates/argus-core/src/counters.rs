@@ -1,0 +1,84 @@
+//! Process-wide work counters, read on `/api/health/counters`. Each is one relaxed atomic, so
+//! counting costs a single add and takes no lock. They only ever grow; read two snapshots and
+//! subtract to get a rate.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde_json::{Map, Value, json};
+
+/// What is counted.
+#[derive(Debug, Clone, Copy)]
+pub enum Counter {
+    /// Board exports run by the sync service.
+    Exports,
+    /// Bytes of board JSON the exporter parsed.
+    ExportBytesParsed,
+    /// Documents built by exports.
+    DocsBuilt,
+    /// Documents an export actually wrote (changed or removed).
+    DocsWritten,
+    /// Deep copies of a whole board made to hand out or to keep.
+    BoardClones,
+    /// Board files read from disk by the exporter.
+    ExporterReads,
+    /// Board files read and parsed from disk by anything else.
+    BoardFileReads,
+    /// Bytes of board JSON parsed outside the exporter.
+    BoardFileBytes,
+    /// `powershell.exe` children started by the process responder.
+    SpawnResponder,
+}
+
+const NAMES: [&str; 9] = [
+    "exports",
+    "exportBytesParsed",
+    "docsBuilt",
+    "docsWritten",
+    "boardClones",
+    "exporterReads",
+    "boardFileReads",
+    "boardFileBytes",
+    "spawnResponder",
+];
+
+static VALUES: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
+
+/// Adds one.
+pub fn bump(counter: Counter) {
+    add(counter, 1);
+}
+
+/// Adds `n`.
+pub fn add(counter: Counter, n: u64) {
+    VALUES[counter as usize].fetch_add(n, Ordering::Relaxed);
+}
+
+/// The current value of a counter.
+#[must_use]
+pub fn get(counter: Counter) -> u64 {
+    VALUES[counter as usize].load(Ordering::Relaxed)
+}
+
+/// Every counter by name, as one JSON object.
+#[must_use]
+pub fn snapshot() -> Value {
+    let mut out = Map::new();
+    for (name, value) in NAMES.iter().zip(&VALUES) {
+        out.insert((*name).to_owned(), json!(value.load(Ordering::Relaxed)));
+    }
+    Value::Object(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bump_shows_in_the_snapshot() {
+        let before = get(Counter::SpawnResponder);
+        bump(Counter::SpawnResponder);
+        add(Counter::SpawnResponder, 2);
+        assert!(get(Counter::SpawnResponder) >= before + 3);
+        assert!(snapshot()["spawnResponder"].as_u64().unwrap() >= before + 3);
+    }
+}
