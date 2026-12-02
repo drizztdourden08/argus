@@ -228,8 +228,13 @@ impl ActivityLog {
 }
 ```
 
-One writer connection lives on a dedicated thread behind a channel; readers use a small pool of
-read-only connections (WAL lets them read while the writer works). `apply` and `replace` emit
+One writer connection behind a mutex takes every `tx`, write and `kv_set` (16 MB page cache).
+Three read-only connections (4 MB cache each, same file, `busy_timeout` set) serve `docs()` reads,
+`kv_get`, `user_version` and `read_conn`; WAL lets them read while the writer works, and a read
+waits for a free one. Anything that must see an open write transaction stays on the writer
+(`tx`, `with_conn`). An in-memory database (`Db::open_in_memory`) has no pool and reads on the
+writer. The wake tick runs on `spawn_blocking`, so a long tick never holds an async worker.
+`apply` and `replace` emit
 one bus event per non-empty result. `ActivityLog` is DESIGN 13.11: `add` never fails its caller,
 `list` filters, the last 1000 rows stay, the newest 300 are `activity` docs of `_portfolio`
 (`mirror` writes them again after a hard resync), `note` is the Node `wrapLog`: a service's warn
@@ -457,6 +462,17 @@ The exporter is DESIGN 4.2:
 4. Any project export schedules the portfolio refresh (500 ms debounce): cards with run counts
    and the master launcher's last run, delivery retries of pending portfolio entries, and the
    `_portfolio` entries and meta.
+
+The export path is incremental. A change rebuilds only the collections it touched (per-collection
+hashes). Each rebuilt doc is hashed and diffed against the sync cache, so only changed docs go
+on. The store then applies a hash gate: a doc whose stored hash is equal is not written, so an
+unchanged board writes nothing and moves no seq.
+
+Events come in two tiers. The sync tier: `DocsEvent` and `ResetEvent` go to the SSE fan-out
+before a post reply returns, so the page that posted sees its own change at once. The async
+tier: the sync service emits typed `BoardDelta`s on a tokio broadcast; each server service
+listens on its own task with a collection filter, and a listener that lags refreshes from the
+store instead of replaying what it missed.
 
 Argus never writes a board from an export, so the watcher event after an Argus write finds equal
 hashes and emits nothing.

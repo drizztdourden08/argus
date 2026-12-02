@@ -10,6 +10,7 @@ mod db;
 mod docs;
 mod error;
 mod migrations;
+mod pool;
 mod query;
 mod snapshot;
 mod tx;

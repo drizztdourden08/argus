@@ -1,20 +1,53 @@
 //! Opening the database (pragmas, migrations, refusal of a newer schema) and running
-//! transactions. One connection behind a mutex: the server is the only writer.
+//! transactions. One writer connection behind a mutex, plus a small pool of read-only ones.
 
 use std::fs;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use argus_core::{Bus, Coll, DocChange};
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
+use crate::pool::Pool;
 use crate::{Applied, DocRow, MIGRATIONS, PruneOptions, Query, StoreError, Tx};
 
-const PRAGMAS: &str = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536; PRAGMA mmap_size=268435456;";
+/// Page cache of the writer connection, in KiB.
+const WRITER_CACHE_KIB: u32 = 16 * 1024;
+/// Page cache of each read connection, in KiB.
+const READER_CACHE_KIB: u32 = 4 * 1024;
+/// Read-only connections in the pool.
+const READERS: usize = 3;
+
+const COMMON: &str =
+    "PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY; PRAGMA mmap_size=268435456;";
+
+fn writer_pragmas() -> String {
+    format!(
+        "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA cache_size=-{WRITER_CACHE_KIB}; {COMMON}"
+    )
+}
+
+fn reader_pragmas() -> String {
+    format!("PRAGMA cache_size=-{READER_CACHE_KIB}; {COMMON}")
+}
+
+fn open_readers(file: &Path) -> Result<Pool, StoreError> {
+    let mut conns = Vec::with_capacity(READERS);
+    for _ in 0..READERS {
+        let conn = Connection::open_with_flags(
+            file,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.execute_batch(&reader_pragmas())?;
+        conns.push(conn);
+    }
+    Ok(Pool::new(conns))
+}
 
 /// The database.
 pub struct Db {
     conn: Mutex<Connection>,
+    readers: Option<Pool>,
     bus: Bus,
 }
 
@@ -63,12 +96,39 @@ impl Db {
             fs::create_dir_all(dir)?;
         }
         let conn = Connection::open(file)?;
-        conn.execute_batch(PRAGMAS)?;
+        conn.execute_batch(&writer_pragmas())?;
         migrate(&conn, migrations)?;
+        let readers = open_readers(file)?;
         Ok(Db {
             conn: Mutex::new(conn),
+            readers: Some(readers),
             bus,
         })
+    }
+
+    /// An in-memory database with the Node migrations. It has no read pool (a memory database
+    /// is private to its connection), so reads use the writer.
+    ///
+    /// # Errors
+    /// A failed migration.
+    pub fn open_in_memory(bus: Bus) -> Result<Db, StoreError> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(&writer_pragmas())?;
+        migrate(&conn, &MIGRATIONS)?;
+        Ok(Db {
+            conn: Mutex::new(conn),
+            readers: None,
+            bus,
+        })
+    }
+
+    /// Runs a read-only closure on a pooled reader, or on the writer when there is no pool.
+    /// Never use it for what must see an open write transaction.
+    pub fn read_conn<T>(&self, f: impl FnOnce(&Connection) -> T) -> T {
+        match &self.readers {
+            Some(pool) => f(&pool.get()),
+            None => f(&self.lock()),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Connection> {
@@ -121,9 +181,7 @@ impl Db {
     /// # Errors
     /// A SQLite failure.
     pub fn user_version(&self) -> Result<i64, StoreError> {
-        Ok(self
-            .lock()
-            .query_row("PRAGMA user_version", [], |r| r.get(0))?)
+        Ok(self.read_conn(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0)))?)
     }
 
     /// The doc store.
@@ -137,7 +195,7 @@ impl Db {
     /// # Errors
     /// A SQLite failure.
     pub fn kv_get(&self, key: &str) -> Result<Option<String>, StoreError> {
-        Tx::new(&self.lock()).kv_get(key)
+        self.read_conn(|c| Tx::new(c).kv_get(key))
     }
 
     /// Sets a kv value.
@@ -167,7 +225,7 @@ pub struct DocStore<'a>(&'a Db);
 
 impl DocStore<'_> {
     fn read<T>(&self, f: impl FnOnce(&Tx) -> Result<T, StoreError>) -> Result<T, StoreError> {
-        f(&Tx::new(&self.0.lock()))
+        self.0.read_conn(|c| f(&Tx::new(c)))
     }
 
     /// Every doc of a collection.
@@ -259,6 +317,6 @@ impl DocStore<'_> {
     /// # Errors
     /// A SQLite failure.
     pub fn seq(&self) -> Result<i64, StoreError> {
-        Tx::new(&self.0.lock()).seq()
+        self.0.read_conn(|c| Tx::new(c).seq())
     }
 }

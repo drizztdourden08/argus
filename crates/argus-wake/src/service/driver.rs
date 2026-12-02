@@ -34,7 +34,8 @@ pub fn spawn(service: SharedWake) -> JoinHandle<()> {
                 () = tokio::time::sleep(wait) => {}
                 () = notify.notified() => {}
             }
-            lock(&service).tick();
+            let shared = Arc::clone(&service);
+            let _ = tokio::task::spawn_blocking(move || lock(&shared).tick()).await;
         }
     })
 }

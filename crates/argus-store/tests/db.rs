@@ -542,3 +542,25 @@ fn a_database_locked_by_another_connection_becomes_busy() {
     a.with_conn(|c| c.execute_batch("ROLLBACK")).unwrap();
     b.tx(|tx| tx.kv_set("ok", "1")).unwrap();
 }
+
+#[test]
+fn a_pooled_read_sees_a_committed_write() {
+    let (_dir, db) = new_db();
+    let seq = alpha_set(&db, "I-1", json!({"id": "I-1"}));
+    assert_eq!(db.docs().seq().unwrap(), seq);
+    assert_eq!(db.docs().list("alpha", Coll::Items).unwrap().len(), 1);
+    db.kv_set("k", "v").unwrap();
+    assert_eq!(db.kv_get("k").unwrap().as_deref(), Some("v"));
+    let write = db.read_conn(|c| c.execute_batch("CREATE TABLE nope (a)"));
+    assert!(write.is_err(), "a pooled connection is read-only");
+}
+
+#[test]
+fn an_in_memory_database_reads_and_writes_on_the_writer() {
+    let db = Db::open_in_memory(Bus::new()).unwrap();
+    let seq = alpha_set(&db, "I-1", json!({"id": "I-1"}));
+    assert_eq!(db.docs().seq().unwrap(), seq);
+    assert_eq!(db.docs().list("alpha", Coll::Items).unwrap().len(), 1);
+    db.kv_set("k", "v").unwrap();
+    assert_eq!(db.kv_get("k").unwrap().as_deref(), Some("v"));
+}
