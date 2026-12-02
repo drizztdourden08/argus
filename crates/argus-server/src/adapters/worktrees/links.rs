@@ -133,7 +133,12 @@ mod tests {
             "agents": {"A-1": {"id": "A-1", "thread": "lead", "status": "working", "claudeId": "a1",
                 "items": ["I-4", "I-5"]}}
         });
-        assert_eq!(agents_of(&board, &AgentArchive::default())[0].item.as_deref(), Some("I-4"));
+        assert_eq!(
+            agents_of(&board, &AgentArchive::default())[0]
+                .item
+                .as_deref(),
+            Some("I-4")
+        );
     }
 
     #[test]

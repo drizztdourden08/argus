@@ -213,7 +213,9 @@ mod tests {
                 "A-2": { "id": "A-2", "status": "working", "result": "kept" }
             }
         });
-        let board = board_of(&root, &AgentArchive::default(), &|a| a["status"] == "working");
+        let board = board_of(&root, &AgentArchive::default(), &|a| {
+            a["status"] == "working"
+        });
         let by_id = |id: &str| board.agents.iter().find(|a| id_of(a) == id).unwrap();
         assert_eq!(by_id("A-1").get("result"), None);
         assert_eq!(by_id("A-1")["transcriptFile"], "a");
@@ -256,7 +258,10 @@ mod tests {
 
     #[test]
     fn a_board_without_agents_gives_none() {
-        assert_eq!(transcript_agents_of(&json!({}), &AgentArchive::default(), &|_| true).len(), 0);
+        assert_eq!(
+            transcript_agents_of(&json!({}), &AgentArchive::default(), &|_| true).len(),
+            0
+        );
     }
 
     #[test]

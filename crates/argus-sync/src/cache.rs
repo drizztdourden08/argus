@@ -236,7 +236,12 @@ mod tests {
     }
 
     fn first() -> Diff {
-        diff(None, vec![doc("I-1", 1), doc("I-2", 1)], None, &AgentArchive::default())
+        diff(
+            None,
+            vec![doc("I-1", 1), doc("I-2", 1)],
+            None,
+            &AgentArchive::default(),
+        )
     }
 
     #[test]
@@ -277,7 +282,12 @@ mod tests {
     #[test]
     fn a_vanished_id_is_removed() {
         let before = first();
-        let d = diff(Some(&before.hashes), vec![doc("I-1", 1)], None, &AgentArchive::default());
+        let d = diff(
+            Some(&before.hashes),
+            vec![doc("I-1", 1)],
+            None,
+            &AgentArchive::default(),
+        );
         assert_eq!(d.send.len(), 0);
         assert_eq!(d.removed, vec![(Coll::Items, "I-2".to_owned())]);
         assert_eq!(total(&d.hashes), 1);
@@ -287,14 +297,24 @@ mod tests {
     fn a_removed_item_in_a_rebuilt_collection_is_a_delete() {
         let before = first();
         let docs = vec![doc("I-1", 1)];
-        let d = diff(Some(&before.hashes), docs, Some(&[Coll::Items]), &AgentArchive::default());
+        let d = diff(
+            Some(&before.hashes),
+            docs,
+            Some(&[Coll::Items]),
+            &AgentArchive::default(),
+        );
         assert_eq!(d.removed, vec![(Coll::Items, "I-2".to_owned())]);
     }
 
     #[test]
     fn a_collection_outside_the_scope_keeps_its_hashes() {
         let before = first();
-        let d = diff(Some(&before.hashes), Vec::new(), Some(&[Coll::Threads]), &AgentArchive::default());
+        let d = diff(
+            Some(&before.hashes),
+            Vec::new(),
+            Some(&[Coll::Threads]),
+            &AgentArchive::default(),
+        );
         assert_eq!(d.send.len(), 0);
         assert_eq!(d.removed.len(), 0);
         assert_eq!(total(&d.hashes), 2);
@@ -302,7 +322,8 @@ mod tests {
 
     #[test]
     fn an_archived_agent_keeps_its_hash_when_the_agents_are_built_from_the_held_board() {
-        let old = json!({ "id": "A-1", "status": "done", "finishedAt": "2020-01-01T00:00:00.000Z" });
+        let old =
+            json!({ "id": "A-1", "status": "done", "finishedAt": "2020-01-01T00:00:00.000Z" });
         let (_, archive) = argus_board::agent_archive::split(
             json!({ "agents": { "A-1": old } }),
             1_800_000_000_000,
@@ -315,7 +336,12 @@ mod tests {
         assert_eq!(d.send.len(), 0);
         assert_eq!(d.removed.len(), 0);
         assert_eq!(total(&d.hashes), 2);
-        let lost = diff(Some(&before.hashes), vec![agent("A-2")], Some(&[Coll::Agents]), &none);
+        let lost = diff(
+            Some(&before.hashes),
+            vec![agent("A-2")],
+            Some(&[Coll::Agents]),
+            &none,
+        );
         assert_eq!(lost.removed.len(), 1);
     }
 
