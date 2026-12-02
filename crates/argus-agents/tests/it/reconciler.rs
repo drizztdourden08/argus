@@ -484,6 +484,27 @@ fn two_records_with_one_claude_id_are_one_agent_the_hook_bound_record_stays_and_
     assert_keeper_took_the_leads_fields(&w.a("A-54"));
 }
 
+#[test]
+fn an_old_hook_record_ended_days_ago_is_still_the_keeper_of_its_claude_id() {
+    let w = world();
+    let id = "a8e4bd817ac9c4129";
+    let file = w.subagent(id, Sub::default());
+    let hooked = json!({ "name": "general-purpose-4129", "task": "general-purpose", "model": "opus", "status": "done", "finishedAt": w.at(-3 * 24 * 60 * MIN), "source": "hook", "hookId": id, "claudeId": id, "transcriptFile": file, "result": "kept" });
+    let lead = json!({ "name": "controllers-opus", "task": "Rebuild Controllers", "model": "opus", "modelWhy": "owner asked: Opus rebuild", "item": "I-79", "checkinMin": 20, "claudeId": id });
+    w.put(&[w.agent("A-54", &hooked), w.agent("A-44", &lead)]);
+    let run = w.reconciler(true).tick();
+    let dup = w.a("A-44");
+    assert_eq!(dup["status"], json!("stopped"));
+    assert_eq!(dup["duplicateOf"], json!("A-54"));
+    assert_eq!(counts(&run).duplicates, 1);
+    let keeper = w.a("A-54");
+    assert_eq!(keeper["name"], json!("controllers-opus"));
+    assert_eq!(keeper["item"], json!("I-79"));
+    assert_eq!(keeper["leadBound"], json!(true));
+    assert_eq!(keeper["result"], json!("kept"), "the old record is written whole");
+    assert_eq!(keeper["transcriptFile"], json!(file));
+}
+
 fn assert_keeper_took_the_leads_fields(keeper: &Value) {
     assert_eq!(keeper["name"], json!("controllers-opus"));
     assert_eq!(keeper["item"], json!("I-79"));
