@@ -22,7 +22,6 @@ argus-parity = { path = "../argus-parity" }
 argus-server = { path = "../argus-server" }
 argus-wake = { path = "../argus-wake" }
 clap = { version = "4", features = ["derive"] }
-mimalloc = { version = "0.1.43", default-features = false }
 serde_json = { version = "1", features = ["preserve_order"] }
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
