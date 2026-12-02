@@ -31,7 +31,7 @@ use crate::holds::release;
 use crate::iso::format_iso;
 use crate::model_rules::high_tier;
 use crate::ports::{ActivityLine, Ports};
-use crate::record::{Record, filled, id_of, is_live, ms_of, stamp, text};
+use crate::record::{Record, filled, has_live_status, id_of, is_live, ms_of, stamp, text};
 use crate::schedule::Tick;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -159,7 +159,7 @@ impl AgentReaper {
     }
 
     fn reap_project(&self, project: &str, at: i64) -> Vec<String> {
-        let Some(mirror) = self.ports.store.snapshot(project) else {
+        let Some(mirror) = self.ports.store.view(project, &has_live_status) else {
             return Vec::new();
         };
         let ids: Vec<String> = mirror

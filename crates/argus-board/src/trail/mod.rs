@@ -16,6 +16,7 @@ mod node;
 mod tests;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::Serialize;
 
@@ -26,8 +27,9 @@ pub use all::{Summary, summaries};
 use follow::{Reach, Spot, Step, step};
 
 /// The boards the walk reads: project key to board, with the portfolio board (`_portfolio`)
-/// for the ledger.
-pub type Boards = BTreeMap<String, Board>;
+/// for the ledger. Each board is a shared pointer, so a caller hands over the boards it already
+/// holds without copying them.
+pub type Boards = BTreeMap<String, Arc<Board>>;
 
 /// The longest chain followed, in hops from the start.
 pub const MAX_DEPTH: usize = 12;

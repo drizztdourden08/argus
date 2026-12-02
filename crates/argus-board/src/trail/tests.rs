@@ -1,5 +1,7 @@
 // test-tag: critical
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
 use super::{Boards, MAX_DEPTH, Node, summaries, walk};
@@ -13,7 +15,7 @@ fn board(items: Value) -> Value {
 
 fn boards(list: &[(&str, Value)]) -> Boards {
     list.iter()
-        .map(|(key, board)| ((*key).to_owned(), board.clone()))
+        .map(|(key, board)| ((*key).to_owned(), Arc::new(board.clone())))
         .collect()
 }
 
