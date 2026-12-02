@@ -107,6 +107,12 @@ pub fn save_board_with(
     Ok(())
 }
 
+/// Whether the last read of a board migrated it and the old text is not backed up yet: its
+/// first save must happen even when nothing else changed.
+pub(super) fn migration_pending(home: &Path, key: &str) -> bool {
+    unmigrated().contains_key(&board_path(home, key))
+}
+
 /// Save a board atomically.
 ///
 /// # Errors

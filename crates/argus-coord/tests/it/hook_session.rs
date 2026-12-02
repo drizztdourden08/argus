@@ -68,9 +68,9 @@ fn a_fresh_heartbeat_with_the_same_activity_leaves_last_seen_alone() {
     let after = f.board();
     assert_eq!(after["threads"]["ui"]["lastSeen"], json!(seen));
     assert!(after["dirty"].get("threads/ui").is_none());
-    assert_ne!(
+    assert_eq!(
         after["updatedAt"], board["updatedAt"],
-        "the board is saved on every visit"
+        "a visit that changes nothing saves nothing"
     );
 }
 

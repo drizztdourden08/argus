@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use argus_core::clock::now_iso;
 use argus_core::lockfile;
 
-use super::io::{read_board, save_board};
+use super::io::{migration_pending, read_board, save_board};
 use super::{board_dir, empty_board};
 use crate::Board;
 use crate::error::BoardError;
@@ -67,18 +67,26 @@ pub fn try_lock(dir: &Path) -> Result<Option<BoardLock>, BoardError> {
     }
 }
 
+/// Read, change and save a board. A change that leaves the board as it was writes nothing (no
+/// `updatedAt`, no file), unless the board is new or its read migrated it.
 fn mutate<T>(
     home: &Path,
     key: &str,
     create: bool,
     f: impl FnOnce(&mut Board) -> Result<T, BoardError>,
 ) -> Result<T, BoardError> {
-    let mut board = match read_board(home, key)? {
-        Some(board) => board,
-        None if create => empty_board(key),
+    let (mut board, before) = match read_board(home, key)? {
+        Some(board) => {
+            let before = (!migration_pending(home, key)).then(|| board.clone());
+            (board, before)
+        }
+        None if create => (empty_board(key), None),
         None => return Err(BoardError::Missing(key.to_owned())),
     };
     let result = f(&mut board)?;
+    if before.as_ref() == Some(&board) {
+        return Ok(result);
+    }
     set(&mut board, "updatedAt", now_iso());
     save_board(home, &board)?;
     Ok(result)

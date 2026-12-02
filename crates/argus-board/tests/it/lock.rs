@@ -190,3 +190,32 @@ fn backups_named(dir: &Path, prefix: &str) -> Vec<String> {
         .filter(|n| n.starts_with(prefix))
         .collect()
 }
+
+#[test]
+fn a_mutation_that_changes_nothing_writes_nothing() {
+    let home = home_with_board();
+    let file = board_dir(home.path(), "lockme").join("board.json");
+    let before = fs::read_to_string(&file).expect("read");
+    let stamp = SystemTime::now() - Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .expect("open")
+        .set_modified(stamp)
+        .expect("set the time");
+    with_board(home.path(), "lockme", false, |b| {
+        b["name"] = json!("Lock me");
+        Ok(())
+    })
+    .expect("no-op");
+    assert_eq!(fs::read_to_string(&file).expect("read"), before);
+    let modified = fs::metadata(&file).expect("meta").modified().expect("time");
+    assert_eq!(modified, stamp, "the file was not rewritten");
+    with_board(home.path(), "lockme", false, |b| {
+        b["name"] = json!("Renamed");
+        Ok(())
+    })
+    .expect("a change");
+    assert_eq!(name_of(home.path(), "lockme"), "Renamed");
+    assert_ne!(fs::read_to_string(&file).expect("read"), before);
+}
