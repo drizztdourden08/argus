@@ -6,7 +6,7 @@
 //! from what the services before it hold, `start(&Arc<Services>)` begins its timers and
 //! `stop(&Services)` ends them. [`compose`] holds the three orders.
 
-use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -169,6 +169,8 @@ pub struct Services {
     pub codes: LoginCodes,
     /// Rings when the server should stop.
     pub stop: CancellationToken,
+    /// False while boot recovery runs: the coord route answers 503 and nothing runs.
+    pub coord_ready: AtomicBool,
     pub(crate) tasks: Tasks,
     pub(crate) port: AtomicU16,
     pub(crate) names: OnceLock<LiveNames>,

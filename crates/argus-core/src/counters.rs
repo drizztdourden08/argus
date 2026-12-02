@@ -41,9 +41,13 @@ pub enum Counter {
     ExportsUnparsed,
     /// Periodic accounts drift scans skipped because their inputs were unchanged.
     DriftScansSkipped,
+    /// `coord` calls the server ran for a client (`POST /api/coord/run`).
+    CoordServed,
+    /// Microseconds spent inside those calls.
+    CoordServedMicros,
 }
 
-const NAMES: [&str; 15] = [
+const NAMES: [&str; 17] = [
     "exports",
     "exportBytesParsed",
     "docsBuilt",
@@ -59,6 +63,8 @@ const NAMES: [&str; 15] = [
     "nativeResponder",
     "exportsUnparsed",
     "driftScansSkipped",
+    "coordServed",
+    "coordServedMicros",
 ];
 
 static VALUES: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];

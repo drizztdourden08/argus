@@ -4,7 +4,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU16, AtomicUsize};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
@@ -306,6 +306,7 @@ fn assemble(core: Core, opts: &ServeOptions) -> Result<Services, ServeError> {
         streams: Arc::new(AtomicUsize::new(0)),
         codes: LoginCodes::default(),
         stop: CancellationToken::new(),
+        coord_ready: AtomicBool::new(true),
         tasks: Tasks::new(opts),
         port: AtomicU16::new(0),
         names: OnceLock::new(),
