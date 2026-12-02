@@ -11,7 +11,7 @@ const OverlordPresence = () => {
   const { toggle } = useChatOpen();
   const status = useOverlordStatus();
   const now = useNow(CLOCK_MS);
-  const look = presenceLook({ status: status.data, now });
+  const look = presenceLook({ status, now });
   return (
     <Tooltip content={look.tip} placement="bottom">
       <Pressable className={`overlord-presence is-${look.activity}`} aria-label={PRESENCE_LABEL} onClick={toggle}>

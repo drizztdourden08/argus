@@ -13,10 +13,10 @@ import { unsettled } from './unsettled';
 import { toMessages } from './to-messages';
 import { toRows } from './to-rows';
 
-const useChatFeed = (held: readonly string[], reload: () => void) => {
+const useChatFeed = (held: readonly string[]) => {
   const feed = useOverlordFeed();
   const { status } = feed;
-  const chat = useAction(reload);
+  const chat = useAction();
   const [pending, setPending] = useState<PendingSend[]>([]);
   const next = useRef(0);
   const rows = useMemo(() => toRows(feed.lines), [feed.lines]);

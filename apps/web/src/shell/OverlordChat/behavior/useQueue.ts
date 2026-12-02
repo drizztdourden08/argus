@@ -1,16 +1,12 @@
 /* @layer renderer-app @kind logic */
-import { APPROVALS_POLL_MS, readQueue, useAction } from '../../../data/overlord';
-import { useRemoteRead } from '../../../data/remote';
+import { useAction } from '../../../data/overlord';
+import type { OverlordQueue } from '../../../data/overlord';
+import { PORTFOLIO_SCOPE, useOptionalDoc } from '../../../data/react';
 
 const useQueue = () => {
-  const read = useRemoteRead(readQueue, APPROVALS_POLL_MS);
-  const action = useAction(read.reload);
-  return {
-    queue: read.data,
-    problem: read.error,
-    action,
-    reload: read.reload,
-  };
+  const queue = useOptionalDoc<OverlordQueue>(PORTFOLIO_SCOPE, 'overlord', 'queue');
+  const action = useAction();
+  return { queue, action };
 };
 
 export { useQueue };

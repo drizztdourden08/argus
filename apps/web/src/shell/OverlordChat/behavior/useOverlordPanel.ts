@@ -2,31 +2,29 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import {
-  APPROVALS_POLL_MS, SPEND_POLL_MS, STATUS_POLL_MS,
-  controlOverlord, decideApproval, readApprovals, readSpend, readStatus, switchMode, useAction,
+  SPEND_POLL_MS,
+  controlOverlord, decideApproval, readSpend, switchMode, useAction,
 } from '../../../data/overlord';
 import type { ApprovalDecision, OverlordAction, OverlordMode } from '../../../data/overlord';
 import { useRemoteRead } from '../../../data/remote';
 import { APPROVAL_PARAM } from '../OverlordChat.constants';
 import { pendingApprovals } from './pending-approvals';
+import { useOverlordApprovals } from './useOverlordApprovals';
+import { useOverlordStatus } from './useOverlordStatus';
 
 const useOverlordPanel = () => {
   const [params] = useSearchParams();
-  const status = useRemoteRead(readStatus, STATUS_POLL_MS);
+  const status = useOverlordStatus();
   const spend = useRemoteRead(readSpend, SPEND_POLL_MS);
-  const approvals = useRemoteRead(readApprovals, APPROVALS_POLL_MS);
-  const control = useAction(status.reload);
-  const decision = useAction(() => {
-    approvals.reload();
-    status.reload();
-  });
-  const modeAction = useAction(status.reload);
-  const pending = useMemo(() => pendingApprovals(approvals.data ?? [], params.get(APPROVAL_PARAM)), [approvals.data, params]);
+  const approvals = useOverlordApprovals();
+  const control = useAction();
+  const decision = useAction();
+  const modeAction = useAction();
+  const pending = useMemo(() => pendingApprovals(approvals, params.get(APPROVAL_PARAM)), [approvals, params]);
 
   return {
-    status: status.data,
+    status,
     spend: spend.data,
-    problem: status.error,
     pending,
     control,
     decision,
