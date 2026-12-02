@@ -11,6 +11,7 @@ use argus_board::Board;
 use argus_board::error::BoardError;
 use argus_board::store::board_path;
 use argus_core::clock::now_ms;
+use argus_core::ids::PORTFOLIO;
 use argus_store::{BoardState, StoreError};
 use sha1::{Digest, Sha1};
 
@@ -199,9 +200,15 @@ impl Hub {
             .map_err(|e| store_err(&e))
     }
 
-    /// The docs mirror and the live events of a board the truth just committed.
+    /// The docs mirror and the live events of a board the truth just committed. The portfolio
+    /// is exported with its cards and refreshed, as the watcher did on each write of its file.
     pub(super) fn export(&self, key: &str, board: Arc<Board>) {
-        if let Err(e) = self.state.export_board(key, board) {
+        let out = if key == PORTFOLIO {
+            self.state.export_committed_portfolio(&board)
+        } else {
+            self.state.export_board(key, board)
+        };
+        if let Err(e) = out {
             self.warn("board export failed", key, &e);
         }
     }

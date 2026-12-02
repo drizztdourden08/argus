@@ -405,6 +405,7 @@ dependencies = [
 name = "argus-testkit"
 version = "0.2.0"
 dependencies = [
+ "argus-board",
  "argus-core",
  "argus-server",
  "serde_json",

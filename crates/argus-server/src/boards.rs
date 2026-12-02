@@ -10,6 +10,7 @@ use argus_board::agent_archive::AgentArchive;
 use argus_board::deps::BoardSource;
 use argus_board::error::BoardError;
 use argus_board::roles;
+use argus_board::store::truth::lookup;
 use argus_board::store::{board_path, read_board};
 use argus_core::boards::Role;
 use argus_sync::{ProjectRow, SyncService};
@@ -75,6 +76,13 @@ impl BoardReader {
     pub fn modified(&self, key: &str) -> Option<SystemTime> {
         let file = board_path(&self.coord_home, key);
         std::fs::metadata(file).and_then(|m| m.modified()).ok()
+    }
+
+    /// The commit count of a key while the board truth runs. The file lags the truth's
+    /// commits, so a copy kept by file time alone would miss a commit until its flush.
+    #[must_use]
+    pub fn commits(&self, key: &str) -> Option<u64> {
+        lookup(&self.coord_home).and_then(|truth| truth.seq(key))
     }
 
     /// The projects the sync service knows; none without it.

@@ -115,6 +115,7 @@ impl SyncService {
 
     /// Post recovery, a full export of every board and the portfolio, then the watcher.
     pub async fn start(&self) {
+        self.state.keep_runtime();
         self.state.stopped.store(false, Ordering::SeqCst);
         self.state.recover_posts().await;
         for key in self.board_keys() {

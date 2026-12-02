@@ -23,7 +23,7 @@ use sha1::{Digest, Sha1};
 use crate::cache::{AUDIT_EVERY, DocKey, KeyCache, MAX_SKIP_AGE, Sums, diff, total};
 use crate::delta::BoardDelta;
 use crate::plan::plan;
-use crate::read::{Stamp, Stamped, read_board_known};
+use crate::read::{Stamp, Stamped};
 use crate::state::State;
 
 const RETRY_LATER: Duration = Duration::from_secs(2);
@@ -461,15 +461,16 @@ impl State {
         Some((p.stamp?, Arc::clone(&p.board)))
     }
 
-    /// Reads the board file and exports it. A file that still holds the text the last export
-    /// was parsed from is not parsed again. A board that cannot be read keeps its last good
-    /// docs; the error is counted and the read retried a little later.
+    /// Reads the board (the truth's copy while the truth runs, else the file) and exports it. A
+    /// file that still holds the text the last export was parsed from is not parsed again. A
+    /// board that cannot be read keeps its last good docs; the error is counted and the read
+    /// retried a little later.
     pub async fn refresh(self: &Arc<Self>, key: &str) -> Result<Option<Exported>, ApiError> {
         if self.stopped() {
             return Ok(None);
         }
         let known = self.known_text(key);
-        let read = read_board_known(self.coord_home(), key, known.as_ref()).await;
+        let read = self.read_current_known(key, known.as_ref()).await;
         drop(known);
         match read {
             Ok(Some(read)) if !self.stopped() => self.export_blocking(key, read).await.map(Some),
@@ -486,7 +487,7 @@ impl State {
     fn retry_later(self: &Arc<Self>, key: &str) {
         let me = Arc::clone(self);
         let key = key.to_owned();
-        tokio::spawn(async move {
+        self.spawn(async move {
             tokio::time::sleep(RETRY_LATER).await;
             if !me.stopped() {
                 me.export_key(&key);
@@ -498,7 +499,9 @@ impl State {
     pub fn export_key(self: &Arc<Self>, key: &str) {
         let me = Arc::clone(self);
         let key = key.to_owned();
-        tokio::spawn(async move { me.export_now(&key).await });
+        self.spawn(async move {
+            me.export_now(&key).await;
+        });
     }
 
     /// Exports a key on its queue; failures are logged.

@@ -86,9 +86,13 @@ async fn faulted() -> Faulted {
         let body = json!({ "thread": thread, "reason": "thread-message", "text": format!("lead: look at {thread}") });
         assert_eq!(post_wake(&t, "alpha", &body).await.json()["queued"], true);
     }
-    until("both faults", || {
-        state_of(&t, "alpha", "ui").as_deref() == Some("fault")
-            && state_of(&t, "alpha", "api").as_deref() == Some("fault")
+    // The registry writes the project scope first and the portfolio scope in a second
+    // transaction, so both are waited for.
+    let fault = |scope: &str, id: &str| state_of(&t, scope, id).as_deref() == Some("fault");
+    until("both faults, on the project and the portfolio", || {
+        ["ui", "api"]
+            .iter()
+            .all(|th| fault("alpha", th) && fault(PORTFOLIO, &format!("alpha/{th}")))
     })
     .await;
     Faulted {
