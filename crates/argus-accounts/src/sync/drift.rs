@@ -137,11 +137,17 @@ mod tests {
             archived: false,
             focused: activity,
             parent: None,
+            sha: None,
+            mtime: 0,
             record,
         };
         ScopeScan {
             scope,
             chats: BTreeMap::from([("local_1".to_owned(), chat)]),
+            blocked: std::collections::BTreeSet::new(),
+            deleted: std::collections::BTreeSet::new(),
+            index: Vec::new(),
+            index_sha: None,
         }
     }
 

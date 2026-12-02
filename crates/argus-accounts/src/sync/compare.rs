@@ -527,6 +527,8 @@ mod tests {
             archived,
             focused,
             parent: parent.map(str::to_owned),
+            sha: None,
+            mtime: 0,
             record: json!({}),
         }
     }
@@ -542,6 +544,10 @@ mod tests {
                 .into_iter()
                 .map(|(id, c)| (id.to_owned(), c))
                 .collect(),
+            blocked: std::collections::BTreeSet::new(),
+            deleted: std::collections::BTreeSet::new(),
+            index: Vec::new(),
+            index_sha: None,
         }
     }
 
