@@ -10,7 +10,7 @@ import { PrSignals } from './PrSignals';
 const PrCard = (props: PrCardProps) => {
   const { boardKey, pr, threads, compact } = props;
   const pane = useRecordPane();
-  const { data } = usePrChecks(boardKey, pr);
+  const data = usePrChecks(boardKey, pr);
   const open = () => pane.open(pr.id);
   return (
     <RecordCard

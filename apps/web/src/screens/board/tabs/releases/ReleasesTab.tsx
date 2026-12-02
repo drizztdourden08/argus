@@ -1,9 +1,8 @@
 /* @layer renderer-app @kind component */
-import { Box, Callout, EmptyState, Flex, Text } from '@drizztdourden08/tessera';
-import { useCallback } from 'react';
+import { Box, EmptyState, Flex, Text } from '@drizztdourden08/tessera';
 import type { Item } from '../../../../data/kanban';
 import { useCollection } from '../../../../data/react';
-import { readBoardReleases, REMOTE_POLL_MS, useRemoteRead } from '../../../../data/remote';
+import { useReleaseChannels } from '../../../../data/remote';
 import type { PullRequest } from '../../../../data/types';
 import { ChannelList } from '../../../releases';
 import { useTabView } from '../../BoardTabsRow';
@@ -16,13 +15,11 @@ import { ReleasesTools } from './ReleasesTools';
 
 const ReleasesTab = (props: ReleasesTabProps) => {
   const { boardKey } = props;
-  const load = useCallback(() => readBoardReleases(boardKey), [boardKey]);
-  const { data, error } = useRemoteRead(load, REMOTE_POLL_MS);
+  const data = useReleaseChannels(boardKey);
   const items = useCollection<Item>(boardKey, 'items');
   const prs = useCollection<PullRequest>(boardKey, 'prs');
   const [layout, setLayout] = useTabLayout(RELEASES_TAB, boardKey, LAYOUT_IDS, 'normal');
   const view = useTabView(RELEASES_TAB, RELEASES_SETUP);
-  if (error && !data) return <Callout tone="danger">{`The releases could not be read: ${error}.`}</Callout>;
   if (!data) return <Text tone="muted">{LOADING_TEXT}</Text>;
   const shown = viewChannels(data, view.filters, view.order, view.direction);
   return (
