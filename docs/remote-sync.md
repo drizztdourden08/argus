@@ -18,14 +18,20 @@ It writes `syncs.<project>` in `~/.coord/remote.json` and keeps the mode and the
 
 ```json
 { "mode": "local", "since": "", "by": null,
-  "syncs": { "argus": { "at": "2026-11-01T10:00:00.000Z", "by": "argus", "note": "pushed 2 PRs" } } }
+  "syncs": { "argus": { "at": "2026-11-01T10:00:00.000Z", "by": "argus", "note": "pushed 2 PRs",
+                        "today": ["2026-11-01T09:00:00.000Z", "2026-11-01T10:00:00.000Z"] } } }
 ```
 
 - The project is the one `coord` finds for the caller (`--project`, `COORD_PROJECT`, the session,
   the checkout). `by` is `--as`, else the project key. The note is cut to 400 characters.
-- Output: `remote sync of <project> recorded at <iso>[: <note>]. Due again in 24 h.`
+- `today` keeps the time of every sync of the local calendar day, this one last (owner,
+  2026-12-02: up to 5 syncs a day, ideally an hour apart, a guide and not a hard stop). A record
+  from before the list counts its `at` alone.
+- Output: `remote sync of <project> recorded at <iso>[: <note>]. Sync <n> of 5 today.`, then
+  ` Over the limit of 5 a day: hold the next sync until tomorrow.` past 5, or
+  ` <m> min after the one before: space syncs about 60 min apart when you can.` under an hour.
 - `coord remote status` adds one line per project after the mode:
-  `last remote sync per lead:` then one line per project, indented, `<project>: <iso> (<note>)`, or `no remote sync recorded
+  `last remote sync per lead:` then one line per project, indented, `<project>: <iso>, <n> of 5 today (<note>)`, or `no remote sync recorded
   yet.` when there is none. A mode switch and `ci-root` keep the records.
 - Code: `argus_core::remote_state::record_sync` writes, `argus_core::remote::{syncs, last_sync,
   SyncRecord}` read.
