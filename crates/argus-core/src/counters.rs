@@ -27,9 +27,13 @@ pub enum Counter {
     BoardFileBytes,
     /// `powershell.exe` children started by the process responder.
     SpawnResponder,
+    /// Exports skipped because the board equals the one last exported.
+    ExportsSkipped,
+    /// Documents an export passed to the store after the per-document diff.
+    DocsDiffed,
 }
 
-const NAMES: [&str; 9] = [
+const NAMES: [&str; 11] = [
     "exports",
     "exportBytesParsed",
     "docsBuilt",
@@ -39,9 +43,11 @@ const NAMES: [&str; 9] = [
     "boardFileReads",
     "boardFileBytes",
     "spawnResponder",
+    "exportsSkipped",
+    "docsDiffed",
 ];
 
-static VALUES: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
+static VALUES: [AtomicU64; 11] = [const { AtomicU64::new(0) }; 9];
 
 /// Adds one.
 pub fn bump(counter: Counter) {

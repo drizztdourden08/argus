@@ -10,7 +10,10 @@ use std::sync::{Mutex, PoisonError, RwLock};
 use argus_board::Board;
 use argus_core::Config;
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 
+use crate::cache::KeyCache;
+use crate::delta::BoardDelta;
 use crate::projects::ProjectsCache;
 use crate::{Hooks, SyncOptions};
 
@@ -40,7 +43,12 @@ pub(crate) struct State {
     /// Counts what can change the project list: board exports and board events.
     pub generation: AtomicU64,
     pub projects: ProjectsCache,
+    /// The last export of each key; taken out while an export of that key runs.
+    pub caches: Mutex<HashMap<String, KeyCache>>,
+    pub deltas: broadcast::Sender<Arc<BoardDelta>>,
 }
+
+const DELTA_CAPACITY: usize = 256;
 
 impl State {
     pub fn new(opts: SyncOptions) -> Self {
@@ -56,6 +64,8 @@ impl State {
             listeners: Mutex::new(Vec::new()),
             generation: AtomicU64::new(0),
             projects: ProjectsCache::default(),
+            caches: Mutex::new(HashMap::new()),
+            deltas: broadcast::channel(DELTA_CAPACITY).0,
         }
     }
 
@@ -111,6 +121,31 @@ impl State {
         for listener in now {
             listener(key);
         }
+    }
+
+    /// Takes the last export of a key; the export puts it back, updated, when it succeeds.
+    pub fn take_cache(&self, key: &str) -> Option<KeyCache> {
+        self.caches
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(key)
+    }
+
+    pub fn put_cache(&self, key: &str, cache: KeyCache) {
+        self.caches
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key.to_owned(), cache);
+    }
+
+    /// Forgets what a key last exported, so its next export is a full replace.
+    pub fn forget_cache(&self, key: &str) {
+        drop(self.take_cache(key));
+    }
+
+    /// Sends a delta to whoever listens; nobody listening is fine.
+    pub fn send_delta(&self, delta: BoardDelta) {
+        drop(self.deltas.send(Arc::new(delta)));
     }
 
     pub fn set_cards(&self, cards: Vec<Value>) {

@@ -3,6 +3,8 @@
 //! board, and the portfolio cards of the Argus overview.
 #![deny(clippy::cognitive_complexity)]
 
+mod cache;
+mod delta;
 mod exporter;
 mod failure;
 mod hooks;
@@ -19,6 +21,7 @@ mod state;
 mod validate;
 mod watcher;
 
+pub use delta::BoardDelta;
 pub use failure::board_error;
 pub use hooks::{AppliedPost, Hooks};
 pub use posts::{PostResult, Source, new_post_id};

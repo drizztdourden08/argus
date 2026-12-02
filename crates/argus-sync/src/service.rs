@@ -16,6 +16,7 @@ use argus_store::Db;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::BoardDelta;
 use crate::hooks::Hooks;
 use crate::posts::{PostResult, Source};
 use crate::projects::Stamp;
@@ -122,8 +123,14 @@ impl SyncService {
             Some(watcher::start(&self.state));
     }
 
-    /// Calls `listener` with the key each time the board of a project was exported, whether or
-    /// not its docs changed. The listener runs on the exporting thread, so it returns quickly
+    /// The typed changes of every export that changed a doc.
+    #[must_use]
+    pub fn subscribe_deltas(&self) -> tokio::sync::broadcast::Receiver<Arc<BoardDelta>> {
+        self.state.deltas.subscribe()
+    }
+
+    /// Calls `listener` with the key each time the board of a project was exported and a doc
+    /// changed, and for the first export of a key since start. The listener runs on the exporting thread, so it returns quickly
     /// and hands slow work to another thread.
     pub fn on_board(&self, listener: impl Fn(&str) + Send + Sync + 'static) {
         self.state
@@ -369,6 +376,7 @@ impl SyncService {
             .queue
             .run(scope, async move {
                 if hard {
+                    state.forget_cache(scope);
                     state.opts.db.docs().clear(scope)?;
                 }
                 let out = if scope == PORTFOLIO {
