@@ -145,7 +145,7 @@ fn a_crash_between_commit_and_flush_is_recovered_on_start() {
         json!("Written only to the rows")
     );
     h.sync.stop_truth();
-    assert_eq!(h.lock_file("beta").exists(), false);
+    assert!(!h.lock_file("beta").exists());
 }
 
 #[test]
@@ -270,8 +270,8 @@ fn stop_flushes_every_board_and_frees_the_locks() {
         h.file("beta")["items"]["I-1"]["title"],
         json!("kept by stop")
     );
-    assert_eq!(h.lock_file("beta").exists(), false);
-    assert_eq!(h.lock_file("alpha").exists(), false);
+    assert!(!h.lock_file("beta").exists());
+    assert!(!h.lock_file("alpha").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
