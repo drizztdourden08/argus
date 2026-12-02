@@ -15,7 +15,9 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use super::{ChangeKind, Loaded, Overlay, Plan, Planner, apply_overlay, load_scope};
+use std::borrow::Cow;
+
+use super::{ChangeKind, Loaded, Overlay, Plan, Planner, ScopeData, apply_overlay, load_scope};
 use crate::catalog::merge::{fill_missing, full_record, keep_artifact_order};
 use crate::config::ArchiveRule;
 use crate::ports::{Catalog, Transcripts};
@@ -36,26 +38,41 @@ pub fn build_plan_onto(
     source: &Scope,
     target: &Scope,
 ) -> Result<Plan, String> {
+    ensure_distinct(source, target)?;
+    if !catalog.scopes()?.contains(source) {
+        return Ok(Plan::default());
+    }
+    let source = load_scope(catalog, source.clone())?;
+    let target = load_scope(catalog, target.clone())?;
+    Ok(plan_onto_scopes(source, target, transcripts))
+}
+
+/// Refuses a copy of a scope onto itself.
+///
+/// # Errors
+/// When both scopes are the same.
+pub(crate) fn ensure_distinct(source: &Scope, target: &Scope) -> Result<(), String> {
     if source == target {
         return Err("a copy needs two different accounts".to_owned());
     }
-    let present = catalog.scopes()?;
-    if !present.contains(source) {
-        return Ok(Plan::default());
-    }
-    let scopes = vec![
-        load_scope(catalog, source.clone())?,
-        load_scope(catalog, target.clone())?,
-    ];
+    Ok(())
+}
+
+/// Plans the copy of a source scope already read onto a target scope already read.
+pub(crate) fn plan_onto_scopes<'a>(
+    source: ScopeData<'a>,
+    target: ScopeData<'a>,
+    transcripts: &'a dyn Transcripts,
+) -> Plan {
     let mut planner = Planner {
         transcripts,
         rule: ArchiveRule::default(),
-        scopes,
+        scopes: vec![source, target],
         plan: Plan::default(),
         valid: HashMap::new(),
     };
     planner.run_onto();
-    Ok(planner.finish())
+    planner.finish()
 }
 
 impl Planner<'_> {
@@ -69,7 +86,7 @@ impl Planner<'_> {
 
     /// One chat of the source: copied onto the target, or made to match the target's copy.
     fn carry(&mut self, id: &str) {
-        let source = self.scopes[SOURCE].records[id].value.clone();
+        let source = Value::clone(&self.scopes[SOURCE].records[id].value);
         if !self.has_transcript(&source) {
             self.plan.missing_transcripts.push(id.to_owned());
             return;
@@ -84,7 +101,7 @@ impl Planner<'_> {
     }
 
     fn match_source(&mut self, id: &str, copies: &[Value], overlay: &Overlay) {
-        let current = self.scopes[TARGET].records[id].value.clone();
+        let current = Value::clone(&self.scopes[TARGET].records[id].value);
         let mut record = full_record(copies);
         fill_missing(&mut record, std::slice::from_ref(&current));
         apply_overlay(&mut record, overlay);
@@ -92,12 +109,12 @@ impl Planner<'_> {
         if record == current {
             return;
         }
-        let loaded: &mut Loaded = self.scopes[TARGET]
+        let loaded: &mut Loaded<'_> = self.scopes[TARGET]
             .records
             .get_mut(id)
             .expect("target holds the record");
         let before = loaded.sha.clone();
-        loaded.value = record.clone();
+        loaded.value = Cow::Owned(record.clone());
         self.push(TARGET, ChangeKind::UpdateSession, id, before, record);
     }
 }

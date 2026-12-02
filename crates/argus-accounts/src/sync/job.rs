@@ -3,7 +3,8 @@
 //! that must come out empty. A dry run stops after the plan. Every step goes to a [`StepSink`]
 //! and every phase change to a progress callback.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::borrow::Cow;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -14,7 +15,9 @@ use super::drift::Drift;
 use super::drive::{apply_planned, drive, opening_summary};
 use super::steps::{StepKind, StepSink, StepState, SyncStep};
 use crate::catalog::merge::LINEAGE_KEYS;
-use crate::catalog::plan::{Change, ChangeKind, Plan, build_plan, is_syncable};
+use crate::catalog::plan::{
+    Change, ChangeKind, INDEX_FILE, Loaded, Plan, ScopeData, is_syncable, plan_scopes,
+};
 use crate::catalog::{StepStatus, apply};
 use crate::config::ArchiveRule;
 use crate::ports::{Catalog, Clock, SidebarStore, Transcripts};
@@ -129,6 +132,10 @@ pub struct Chat {
     pub focused: i64,
     /// The chat it was spawned from, unless the link was detached.
     pub parent: Option<String>,
+    /// SHA-256 of the record file when it was read; `None` for a file that is not there.
+    pub sha: Option<String>,
+    /// When the record file was last written, epoch milliseconds.
+    pub mtime: i64,
     /// The record as the app wrote it.
     pub record: Value,
 }
@@ -140,6 +147,40 @@ pub struct ScopeScan {
     pub scope: Scope,
     /// Its chats by id.
     pub chats: BTreeMap<String, Chat>,
+    /// Records that are not chats this PC syncs (remote, or no valid CLI session id).
+    pub blocked: BTreeSet<String>,
+    /// The chats with a tombstone.
+    pub deleted: BTreeSet<String>,
+    /// The ids in the archive index.
+    pub index: Vec<String>,
+    /// SHA-256 of the archive index file; `None` when it is not there.
+    pub index_sha: Option<String>,
+}
+
+impl ScopeScan {
+    /// What the planner reads of this scope, borrowing the records.
+    pub(crate) fn data(&self) -> ScopeData<'_> {
+        let records = self
+            .chats
+            .iter()
+            .map(|(id, chat)| {
+                let loaded = Loaded {
+                    value: Cow::Borrowed(&chat.record),
+                    sha: chat.sha.clone(),
+                    mtime: chat.mtime,
+                };
+                (id.clone(), loaded)
+            })
+            .collect();
+        ScopeData {
+            scope: self.scope.clone(),
+            records,
+            blocked: self.blocked.clone(),
+            deleted: self.deleted.clone(),
+            index: self.index.clone(),
+            index_sha: self.index_sha.clone(),
+        }
+    }
 }
 
 /// What the catalog and the sidebar hold now.
@@ -208,32 +249,47 @@ pub(super) fn parent_of(record: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn chat_of(record: Value, sha: Option<String>, mtime: i64, indexed: bool) -> Chat {
+    Chat {
+        title: record
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        archived: record.get("isArchived") == Some(&Value::Bool(true)) || indexed,
+        focused: millis(&record, "lastFocusedAt")
+            .or_else(|| millis(&record, "lastActivityAt"))
+            .unwrap_or(0),
+        parent: parent_of(&record),
+        sha,
+        mtime,
+        record,
+    }
+}
+
 fn scan_scope(catalog: &dyn Catalog, scope: Scope) -> Result<ScopeScan, String> {
-    let indexed: Vec<String> = catalog.archived(&scope)?;
+    let index: Vec<String> = catalog.archived(&scope)?;
     let mut chats = BTreeMap::new();
+    let mut blocked = BTreeSet::new();
     for id in catalog.session_ids(&scope)? {
+        let sha = catalog.file_sha256(&scope, &format!("{id}.json"))?;
         let record = catalog.read_session(&scope, &id)?;
         if !is_syncable(&record, &id) {
+            blocked.insert(id);
             continue;
         }
-        let archived =
-            record.get("isArchived") == Some(&Value::Bool(true)) || indexed.contains(&id);
-        let chat = Chat {
-            title: record
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            archived,
-            focused: millis(&record, "lastFocusedAt")
-                .or_else(|| millis(&record, "lastActivityAt"))
-                .unwrap_or(0),
-            parent: parent_of(&record),
-            record,
-        };
-        chats.insert(id, chat);
+        let mtime = catalog.session_mtime_ms(&scope, &id)?;
+        let indexed = index.contains(&id);
+        chats.insert(id, chat_of(record, sha, mtime, indexed));
     }
-    Ok(ScopeScan { scope, chats })
+    Ok(ScopeScan {
+        index_sha: catalog.file_sha256(&scope, INDEX_FILE)?,
+        deleted: catalog.tombstones(&scope)?.into_iter().collect(),
+        scope,
+        chats,
+        blocked,
+        index,
+    })
 }
 
 /// Reads the chats of every scope and the sidebar keys.
@@ -319,7 +375,8 @@ pub(super) fn presence_after(scan: &Scan, plan: &Plan) -> Presence {
 /// # Errors
 /// When the chat plan or the folder plan fails.
 pub fn plan(env: &Env, scan: Scan) -> Result<Planned, String> {
-    let catalog = build_plan(env.catalog, env.transcripts, env.rule)?;
+    let scopes = scan.scopes.iter().map(ScopeScan::data).collect();
+    let catalog = plan_scopes(scopes, env.transcripts, env.rule);
     let kinds = catalog.changes.iter().map(|c| kind_of(&scan, c)).collect();
     let presence = presence_after(&scan, &catalog);
     let folders = plan_folders(&scan.keys, &presence, &mut fresh_folder_id)?;

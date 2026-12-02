@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use super::drive::{apply_planned, drive, opening_summary};
 use super::job::{
-    Env, Mode, Phase, Planned, Progress, Run, Scan, Summary, kind_of, presence_after, scan,
+    Env, Mode, Phase, Planned, Progress, Run, Scan, ScopeScan, Summary, kind_of, presence_after,
+    scan,
 };
 use super::steps::StepSink;
-use crate::catalog::build_plan_onto;
+use crate::catalog::plan::{Plan, ScopeData, ensure_distinct, plan_onto_scopes};
 use crate::sidebar::{fresh_folder_id, plan_folders_onto};
 use crate::types::Scope;
 
@@ -25,8 +26,25 @@ pub struct Route {
     pub target: Scope,
 }
 
+/// The chat plan of a copy, made from the records the scan already read. A source with no chat
+/// folder gives an empty plan; a target with none is planned as an empty scope.
+fn onto_plan(env: &Env, scan: &Scan, route: &Route) -> Result<Plan, String> {
+    ensure_distinct(&route.source, &route.target)?;
+    let data = |scope: &Scope| {
+        scan.scopes
+            .iter()
+            .find(|s| &s.scope == scope)
+            .map(ScopeScan::data)
+    };
+    let Some(source) = data(&route.source) else {
+        return Ok(Plan::default());
+    };
+    let target = data(&route.target).unwrap_or_else(|| ScopeData::empty(route.target.clone()));
+    Ok(plan_onto_scopes(source, target, env.transcripts))
+}
+
 fn plan_onto(env: &Env, scan: Scan, route: &Route) -> Result<Planned, String> {
-    let catalog = build_plan_onto(env.catalog, env.transcripts, &route.source, &route.target)?;
+    let catalog = onto_plan(env, &scan, route)?;
     let kinds = catalog.changes.iter().map(|c| kind_of(&scan, c)).collect();
     let presence = presence_after(&scan, &catalog);
     let pair = (route.source.name(), route.target.name());

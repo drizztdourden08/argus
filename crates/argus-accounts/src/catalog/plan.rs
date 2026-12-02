@@ -3,6 +3,7 @@
 //! written here. The plan is deterministic, and a second plan made right after applying the
 //! first is empty.
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -23,8 +24,9 @@ use crate::types::Scope;
 mod onto;
 
 pub use onto::build_plan_onto;
+pub(crate) use onto::{ensure_distinct, plan_onto_scopes};
 
-const INDEX_FILE: &str = "archived-sessions.idx";
+pub(crate) const INDEX_FILE: &str = "archived-sessions.idx";
 
 /// What a change does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,22 +123,39 @@ pub struct Plan {
     pub summary: PlanSummary,
 }
 
-struct Loaded {
-    value: Value,
-    sha: Option<String>,
-    mtime: i64,
+/// One chat record as the planner holds it: borrowed from a scan, or owned when it was read
+/// for the plan alone. A change swaps in an owned copy.
+pub(crate) struct Loaded<'a> {
+    pub(crate) value: Cow<'a, Value>,
+    pub(crate) sha: Option<String>,
+    pub(crate) mtime: i64,
 }
 
-struct ScopeData {
-    scope: Scope,
-    records: BTreeMap<String, Loaded>,
-    blocked: BTreeSet<String>,
-    deleted: BTreeSet<String>,
-    index: Vec<String>,
-    index_sha: Option<String>,
+/// What the planner reads of one scope.
+pub(crate) struct ScopeData<'a> {
+    pub(crate) scope: Scope,
+    pub(crate) records: BTreeMap<String, Loaded<'a>>,
+    pub(crate) blocked: BTreeSet<String>,
+    pub(crate) deleted: BTreeSet<String>,
+    pub(crate) index: Vec<String>,
+    pub(crate) index_sha: Option<String>,
 }
 
-/// Plans the sync of every scope the catalog has.
+impl ScopeData<'_> {
+    /// A scope with no chat folder yet: nothing in it, nothing deleted.
+    pub(crate) fn empty(scope: Scope) -> Self {
+        ScopeData {
+            scope,
+            records: BTreeMap::new(),
+            blocked: BTreeSet::new(),
+            deleted: BTreeSet::new(),
+            index: Vec::new(),
+            index_sha: None,
+        }
+    }
+}
+
+/// Plans the sync of every scope the catalog has, reading each record for this plan alone.
 ///
 /// # Errors
 /// When a record, an index or a file cannot be read.
@@ -151,6 +170,15 @@ pub fn build_plan(
         .into_iter()
         .map(|scope| load_scope(catalog, scope))
         .collect::<Result<Vec<_>, _>>()?;
+    Ok(plan_scopes(scopes, transcripts, rule))
+}
+
+/// Plans the sync of scopes already read, sorted by name.
+pub(crate) fn plan_scopes<'a>(
+    scopes: Vec<ScopeData<'a>>,
+    transcripts: &'a dyn Transcripts,
+    rule: ArchiveRule,
+) -> Plan {
     let mut planner = Planner {
         transcripts,
         rule,
@@ -159,33 +187,29 @@ pub fn build_plan(
         valid: HashMap::new(),
     };
     planner.run();
-    Ok(planner.finish())
+    planner.finish()
 }
 
-fn load_scope(catalog: &dyn Catalog, scope: Scope) -> Result<ScopeData, String> {
-    let mut records = BTreeMap::new();
-    let mut blocked = BTreeSet::new();
-    for id in catalog.session_ids(&scope)? {
-        let sha = catalog.file_sha256(&scope, &format!("{id}.json"))?;
-        let value = catalog.read_session(&scope, &id)?;
+pub(crate) fn load_scope(
+    catalog: &dyn Catalog,
+    scope: Scope,
+) -> Result<ScopeData<'static>, String> {
+    let mut data = ScopeData::empty(scope);
+    for id in catalog.session_ids(&data.scope)? {
+        let sha = catalog.file_sha256(&data.scope, &format!("{id}.json"))?;
+        let value = catalog.read_session(&data.scope, &id)?;
         if is_syncable(&value, &id) {
-            let mtime = catalog.session_mtime_ms(&scope, &id)?;
-            records.insert(id, Loaded { value, sha, mtime });
+            let mtime = catalog.session_mtime_ms(&data.scope, &id)?;
+            let value = Cow::Owned(value);
+            data.records.insert(id, Loaded { value, sha, mtime });
         } else {
-            blocked.insert(id);
+            data.blocked.insert(id);
         }
     }
-    let index_sha = catalog.file_sha256(&scope, INDEX_FILE)?;
-    let index = catalog.archived(&scope)?;
-    let deleted = catalog.tombstones(&scope)?.into_iter().collect();
-    Ok(ScopeData {
-        scope,
-        records,
-        blocked,
-        deleted,
-        index,
-        index_sha,
-    })
+    data.index_sha = catalog.file_sha256(&data.scope, INDEX_FILE)?;
+    data.index = catalog.archived(&data.scope)?;
+    data.deleted = catalog.tombstones(&data.scope)?.into_iter().collect();
+    Ok(data)
 }
 
 /// A record that ran in Claude Code on this PC: not a remote one, with a valid CLI session id.
@@ -215,7 +239,7 @@ fn title(record: &Value) -> String {
 struct Planner<'a> {
     transcripts: &'a dyn Transcripts,
     rule: ArchiveRule,
-    scopes: Vec<ScopeData>,
+    scopes: Vec<ScopeData<'a>>,
     plan: Plan,
     valid: HashMap<PathBuf, bool>,
 }
@@ -269,7 +293,7 @@ impl Planner<'_> {
         let holders = self.holders(id);
         let values: Vec<Value> = holders
             .iter()
-            .map(|&i| self.scopes[i].records[id].value.clone())
+            .map(|&i| Value::clone(&self.scopes[i].records[id].value))
             .collect();
         let Some(source) = self.pick_source(id, &holders, &values) else {
             return;
@@ -388,7 +412,7 @@ impl Planner<'_> {
     /// Brings a copy up to date from `copies` (newest first, the first is the source): the
     /// newest history, the keys it lacks, then the merged lineage, archived flag and artifacts.
     fn update(&mut self, i: usize, id: &str, copies: &[Value], overlay: &Overlay) {
-        let current = self.scopes[i].records[id].value.clone();
+        let current = Value::clone(&self.scopes[i].records[id].value);
         let source = &copies[0];
         let mut record = if fingerprint(&current) == fingerprint(source) {
             current.clone()
@@ -409,7 +433,7 @@ impl Planner<'_> {
             .get_mut(id)
             .expect("holder has the record");
         let before = loaded.sha.clone();
-        loaded.value = record.clone();
+        loaded.value = Cow::Owned(record.clone());
         self.push(i, ChangeKind::UpdateSession, id, before, record);
     }
 
@@ -436,7 +460,7 @@ impl Planner<'_> {
         let mut record = full_record(copies);
         apply_overlay(&mut record, overlay);
         let loaded = Loaded {
-            value: record.clone(),
+            value: Cow::Owned(record.clone()),
             sha: None,
             mtime: 0,
         };
