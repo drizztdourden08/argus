@@ -184,18 +184,18 @@ fn two_hundred_interleaved_commits_are_all_counted() {
     let home = h.home().to_path_buf();
     let mut workers = Vec::new();
     for _ in 0..2 {
-        let home = home.clone();
+        let served = home.clone();
         workers.push(std::thread::spawn(move || {
             for _ in 0..50 {
-                with_board(&home, "beta", false, |b| {
+                with_board(&served, "beta", false, |b| {
                     bump(b, "N");
                     Ok(())
                 })
                 .expect("truth commit");
             }
         }));
-        let home = home.clone();
-        workers.push(std::thread::spawn(move || file_commits(&home, 50)));
+        let filed = home.clone();
+        workers.push(std::thread::spawn(move || file_commits(&filed, 50)));
     }
     for w in workers {
         w.join().expect("worker");
