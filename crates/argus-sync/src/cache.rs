@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use argus_board::Board;
+use argus_board::agent_archive::AgentArchive;
 use argus_board::sync::INPUT_SECTIONS;
 use argus_core::{Coll, DocChange, DocOp};
 use serde_json::Value;
@@ -37,6 +38,9 @@ pub(crate) const MAX_SKIP_AGE: Duration = Duration::from_secs(15);
 pub(crate) struct KeyCache {
     pub hashes: Hashes,
     pub board: Arc<Board>,
+    /// The old ended agents the export took out of `board`. Their docs are in the store and in
+    /// `hashes`; an export that builds from `board` alone leaves them be.
+    pub archive: Arc<AgentArchive>,
     /// What the export decides "changed" by, so it does not need `board` for that.
     pub sums: Sums,
     pub incremental: u32,
@@ -140,8 +144,15 @@ pub(crate) fn hash_doc(v: &Value) -> u64 {
 /// Splits the docs just built into what the store has to hear. With no `prev` (the first export
 /// of a key since start) every doc is sent and nothing is removed. `scope` names the
 /// collections the docs were built for: only those can lose an id, and the others keep their
-/// hashes from `prev`. With no `scope` the docs are the whole board.
-pub(crate) fn diff(prev: Option<&Hashes>, docs: Vec<DocChange>, scope: Option<&[Coll]>) -> Diff {
+/// hashes from `prev`. With no `scope` the docs are the whole board. The docs of the agents in
+/// `archived` are not among `docs` when the board they were built from lacks them: such a doc
+/// keeps its hash and is neither sent nor removed.
+pub(crate) fn diff(
+    prev: Option<&Hashes>,
+    docs: Vec<DocChange>,
+    scope: Option<&[Coll]>,
+    archived: &AgentArchive,
+) -> Diff {
     let mut fresh: HashMap<Coll, CollHashes> = HashMap::new();
     let mut send = Vec::new();
     for doc in docs {
@@ -162,7 +173,7 @@ pub(crate) fn diff(prev: Option<&Hashes>, docs: Vec<DocChange>, scope: Option<&[
             send.push(doc);
         }
     }
-    let (hashes, removed) = settle(prev, fresh, scope);
+    let (hashes, removed) = settle(prev, fresh, scope, archived);
     Diff {
         send,
         removed,
@@ -175,6 +186,7 @@ fn settle(
     prev: Option<&Hashes>,
     mut fresh: HashMap<Coll, CollHashes>,
     scope: Option<&[Coll]>,
+    archived: &AgentArchive,
 ) -> (Hashes, Vec<DocKey>) {
     let none = Hashes::new();
     let prev = prev.unwrap_or(&none);
@@ -189,8 +201,11 @@ fn settle(
         .collect();
     let mut removed = Vec::new();
     for coll in rebuilt {
-        let now = fresh.remove(&coll).unwrap_or_default();
+        let mut now = fresh.remove(&coll).unwrap_or_default();
         if let Some(old) = prev.get(&coll) {
+            if coll == Coll::Agents {
+                carry_archived(old, &mut now, archived);
+            }
             let gone = old.keys().filter(|id| !now.contains_key(*id));
             removed.extend(gone.map(|id| (coll, id.clone())));
         }
@@ -199,6 +214,15 @@ fn settle(
         }
     }
     (hashes, removed)
+}
+
+/// The hashes of the archived agents of the last export, kept as they were.
+fn carry_archived(old: &CollHashes, now: &mut CollHashes, archived: &AgentArchive) {
+    for (id, hash) in old {
+        if archived.contains(id) && !now.contains_key(id) {
+            now.insert(id.clone(), *hash);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -212,7 +236,7 @@ mod tests {
     }
 
     fn first() -> Diff {
-        diff(None, vec![doc("I-1", 1), doc("I-2", 1)], None)
+        diff(None, vec![doc("I-1", 1), doc("I-2", 1)], None, &AgentArchive::default())
     }
 
     #[test]
@@ -227,7 +251,7 @@ mod tests {
     fn an_unchanged_doc_is_not_sent() {
         let before = first();
         let docs = vec![doc("I-1", 1), doc("I-2", 1)];
-        let d = diff(Some(&before.hashes), docs, None);
+        let d = diff(Some(&before.hashes), docs, None, &AgentArchive::default());
         assert_eq!(d.send.len(), 0);
         assert_eq!(d.removed.len(), 0);
     }
@@ -236,7 +260,7 @@ mod tests {
     fn a_changed_doc_is_sent_alone() {
         let before = first();
         let docs = vec![doc("I-1", 1), doc("I-2", 2)];
-        let d = diff(Some(&before.hashes), docs, None);
+        let d = diff(Some(&before.hashes), docs, None, &AgentArchive::default());
         assert_eq!(d.send.len(), 1);
         assert_eq!(d.send[0].id, "I-2");
     }
@@ -245,7 +269,7 @@ mod tests {
     fn a_new_doc_is_sent() {
         let before = first();
         let docs = vec![doc("I-1", 1), doc("I-2", 1), doc("I-3", 1)];
-        let d = diff(Some(&before.hashes), docs, None);
+        let d = diff(Some(&before.hashes), docs, None, &AgentArchive::default());
         assert_eq!(d.send.len(), 1);
         assert_eq!(d.send[0].id, "I-3");
     }
@@ -253,7 +277,7 @@ mod tests {
     #[test]
     fn a_vanished_id_is_removed() {
         let before = first();
-        let d = diff(Some(&before.hashes), vec![doc("I-1", 1)], None);
+        let d = diff(Some(&before.hashes), vec![doc("I-1", 1)], None, &AgentArchive::default());
         assert_eq!(d.send.len(), 0);
         assert_eq!(d.removed, vec![(Coll::Items, "I-2".to_owned())]);
         assert_eq!(total(&d.hashes), 1);
@@ -263,17 +287,36 @@ mod tests {
     fn a_removed_item_in_a_rebuilt_collection_is_a_delete() {
         let before = first();
         let docs = vec![doc("I-1", 1)];
-        let d = diff(Some(&before.hashes), docs, Some(&[Coll::Items]));
+        let d = diff(Some(&before.hashes), docs, Some(&[Coll::Items]), &AgentArchive::default());
         assert_eq!(d.removed, vec![(Coll::Items, "I-2".to_owned())]);
     }
 
     #[test]
     fn a_collection_outside_the_scope_keeps_its_hashes() {
         let before = first();
-        let d = diff(Some(&before.hashes), Vec::new(), Some(&[Coll::Threads]));
+        let d = diff(Some(&before.hashes), Vec::new(), Some(&[Coll::Threads]), &AgentArchive::default());
         assert_eq!(d.send.len(), 0);
         assert_eq!(d.removed.len(), 0);
         assert_eq!(total(&d.hashes), 2);
+    }
+
+    #[test]
+    fn an_archived_agent_keeps_its_hash_when_the_agents_are_built_from_the_held_board() {
+        let old = json!({ "id": "A-1", "status": "done", "finishedAt": "2020-01-01T00:00:00.000Z" });
+        let (_, archive) = argus_board::agent_archive::split(
+            json!({ "agents": { "A-1": old } }),
+            1_800_000_000_000,
+        );
+        let agent = |id: &str| DocChange::set(Coll::Agents, id, json!({ "id": id }));
+        let none = AgentArchive::default();
+        let before = diff(None, vec![agent("A-1"), agent("A-2")], None, &none);
+        let docs = vec![agent("A-2")];
+        let d = diff(Some(&before.hashes), docs, Some(&[Coll::Agents]), &archive);
+        assert_eq!(d.send.len(), 0);
+        assert_eq!(d.removed.len(), 0);
+        assert_eq!(total(&d.hashes), 2);
+        let lost = diff(Some(&before.hashes), vec![agent("A-2")], Some(&[Coll::Agents]), &none);
+        assert_eq!(lost.removed.len(), 1);
     }
 
     fn board(items: &str, threads: u32) -> Board {
