@@ -22,6 +22,7 @@ use tokio::sync::watch;
 
 use crate::adapters::accounts::AccountsDocs;
 use crate::services::AccountAlerts;
+use crate::services::side_feed::{self, Feed};
 use crate::services::tasks::Timer;
 use crate::{ServeOptions, Services};
 use argus_accounts::alerts::Snapshot;
@@ -104,6 +105,8 @@ pub struct AccountsService {
     desktop: DesktopFactory,
     sidebar_settle: Duration,
     user_home: Option<PathBuf>,
+    /// Wakes the publisher of the `accountsStatus` doc.
+    pub(crate) feed: Arc<Feed>,
 }
 
 /// The outside world of the usage poll.
@@ -150,6 +153,7 @@ impl AccountsService {
             }),
             sidebar_settle: SIDEBAR_SETTLE,
             user_home: None,
+            feed: Arc::default(),
         }
     }
 
@@ -305,6 +309,7 @@ impl AccountsService {
     /// Replaces the settings.
     pub fn set_config(&self, config: AccountsConfig) {
         *self.config.write().unwrap_or_else(PoisonError::into_inner) = config;
+        self.feed.kick();
     }
 
     /// The known accounts.
@@ -480,6 +485,8 @@ pub(crate) fn start(svc: &Arc<Services>) {
     super::accounts_sync::attach(svc, &accounts);
     super::accounts_sync::start(svc, &accounts);
     super::accounts_rules::start(svc, &accounts);
+    super::accounts_side::follow(svc, &accounts.feed);
+    side_feed::start(svc, NAME, &accounts.feed, super::accounts_side::publish);
     if !svc.shadow {
         super::accounts_resume::start(svc);
     }

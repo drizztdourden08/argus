@@ -67,11 +67,22 @@ pub enum Coll {
     SyncSteps,
     /// Handover records (`H-n`) of an account switch.
     Handovers,
+    /// The hosted Overlord's side docs (`_portfolio` only): `status`, `queue` and `approvals`.
+    Overlord,
+    /// The accounts view of `GET /api/accounts` (`_portfolio` only): the one doc `status`.
+    #[serde(rename = "accountsStatus")]
+    AccountsStatus,
+    /// The local remote's switch and sync records (`_portfolio` only): the one doc `info`.
+    Remote,
+    /// The release store, one doc per project (`_portfolio` only).
+    Releases,
+    /// The check runs of Brock's CI, one doc per run (`_portfolio` only).
+    Checks,
 }
 
 impl Coll {
     /// Every collection, in the Node order.
-    pub const ALL: [Coll; 28] = [
+    pub const ALL: [Coll; 33] = [
         Coll::Threads,
         Coll::Items,
         Coll::Tests,
@@ -100,6 +111,11 @@ impl Coll {
         Coll::AccountsState,
         Coll::SyncSteps,
         Coll::Handovers,
+        Coll::Overlord,
+        Coll::AccountsStatus,
+        Coll::Remote,
+        Coll::Releases,
+        Coll::Checks,
     ];
 
     /// The collection's wire name.
@@ -134,6 +150,11 @@ impl Coll {
             Coll::AccountsState => "accountsState",
             Coll::SyncSteps => "syncSteps",
             Coll::Handovers => "handovers",
+            Coll::Overlord => "overlord",
+            Coll::AccountsStatus => "accountsStatus",
+            Coll::Remote => "remote",
+            Coll::Releases => "releases",
+            Coll::Checks => "checks",
         }
     }
 }

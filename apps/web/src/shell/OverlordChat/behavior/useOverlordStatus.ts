@@ -1,9 +1,7 @@
 /* @layer renderer-app @kind logic */
-import { STATUS_POLL_MS, readStatus } from '../../../data/overlord';
+import { PORTFOLIO_SCOPE, useOptionalDoc } from '../../../data/react';
 import type { OverlordStatus } from '../../../data/overlord';
-import { useRemoteRead } from '../../../data/remote';
-import type { RemoteRead } from '../../../data/remote';
 
-const useOverlordStatus = (): RemoteRead<OverlordStatus> => useRemoteRead(readStatus, STATUS_POLL_MS);
+const useOverlordStatus = (): OverlordStatus | null => useOptionalDoc<OverlordStatus>(PORTFOLIO_SCOPE, 'overlord', 'status');
 
 export { useOverlordStatus };

@@ -16,10 +16,12 @@ use crate::{ServeOptions, Services};
 
 mod consumers;
 mod pr_checks;
+pub(crate) mod side;
 
 pub use consumers::{ConsumerStatus, Consumers, NodeStatus};
 
 use consumers::ConsumerCache;
+use side::RecordFeeds;
 
 /// The default place of the Overlord's tool.
 const DEFAULT_SCRIPT: &str = "X:/ai-config/shared/tools/localpkg/localpkg.mjs";
@@ -67,6 +69,7 @@ pub struct Records {
     /// The local package builds.
     pub registry: Registry,
     pub(crate) consumers: ConsumerCache,
+    pub(crate) feeds: RecordFeeds,
     watches: Mutex<Vec<FolderWatch>>,
 }
 
@@ -115,6 +118,7 @@ pub(crate) fn build(svc: &Services, opts: &ServeOptions) -> Option<Arc<Records>>
             checks: Arc::new(CheckStore::new(&svc.paths.coord_home.join("ci"), ids)),
             registry: Registry::new(&home),
             consumers: ConsumerCache::new(source),
+            feeds: RecordFeeds::default(),
             watches: Mutex::default(),
         })
     })
@@ -133,32 +137,43 @@ pub(crate) async fn start(svc: &Arc<Services>) {
     .await;
     let (releases, checks) = (Arc::clone(&records.releases), Arc::clone(&records.checks));
     let watches = vec![
+        FolderWatch::start(releases.root(), Arc::new(on_releases_changed(&records))),
         FolderWatch::start(
-            releases.root(),
-            Arc::new({
-                let store = Arc::clone(&releases);
-                move || store.rescan()
-            }),
+            checks.root(),
+            Arc::new(on_checks_changed(svc, &records)),
         ),
-        FolderWatch::start(checks.root(), Arc::new(on_checks_changed(svc, &checks))),
     ];
     *records
         .watches
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = watches;
     tokio::spawn(pr_checks::fill(Arc::clone(svc)));
+    side::start(svc, &records);
 }
 
-/// What the watch of the check folder does: reads it again, then brings the check lists of the
-/// pull requests in line. It holds the services weakly, so the watch never keeps them alive.
+/// What the watch of the release folder does: reads it again and kicks the release and remote docs.
+fn on_releases_changed(records: &Arc<Records>) -> impl Fn() + Send + Sync + 'static {
+    let records = Arc::clone(records);
+    move || {
+        records.releases.rescan();
+        records.feeds.releases.kick();
+        records.feeds.remote.kick();
+    }
+}
+
+/// What the watch of the check folder does: reads it again, kicks the check and remote docs, then
+/// brings the check lists of the pull requests in line. It holds the services weakly, so the watch
+/// never keeps them alive.
 fn on_checks_changed(
     svc: &Arc<Services>,
-    checks: &Arc<CheckStore>,
+    records: &Arc<Records>,
 ) -> impl Fn() + Send + Sync + 'static {
-    let (store, weak) = (Arc::clone(checks), Arc::downgrade(svc));
+    let (records, weak) = (Arc::clone(records), Arc::downgrade(svc));
     let runtime = tokio::runtime::Handle::current();
     move || {
-        store.rescan();
+        records.checks.rescan();
+        records.feeds.checks.kick();
+        records.feeds.remote.kick();
         if let Some(svc) = weak.upgrade() {
             runtime.spawn(pr_checks::fill(svc));
         }
@@ -169,6 +184,7 @@ pub(crate) fn stop(svc: &Services) {
     let Some(records) = &svc.records else {
         return;
     };
+    side::stop(svc);
     let watches = std::mem::take(
         &mut *records
             .watches

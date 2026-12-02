@@ -1,7 +1,7 @@
 //! The running supervisor of the hosted Overlord: its link, its state and its task, kept so a
 //! stop can wait for the end and a start can follow it, and the usage tally of its session.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use argus_overlord::session::state::State;
 use argus_overlord::session::supervisor::{Handle, Link};
@@ -11,6 +11,7 @@ use tokio::task::JoinHandle;
 
 use super::keeper::Keeper;
 use super::live::StartFault;
+use crate::services::side_feed::Feed;
 
 struct Entry {
     link: Link,
@@ -34,6 +35,20 @@ pub(crate) struct Running {
     pub(crate) keeper: Keeper,
     /// The usage of the child's session, kept across restarts; it starts again at a new session id.
     pub(crate) meter: Meter,
+    /// Wakes the publisher of the `status` doc: the state, the mode, the key or a rule changed.
+    pub(crate) status: Arc<Feed>,
+    /// Wakes the publisher of the `queue` and `approvals` docs.
+    pub(crate) queue: Arc<Feed>,
+}
+
+/// Kicks the status feed at every change of the session state, until the supervisor ends.
+fn follow(mut state: watch::Receiver<State>, feed: Arc<Feed>) {
+    tokio::spawn(async move {
+        while state.changed().await.is_ok() {
+            feed.kick();
+        }
+        feed.kick();
+    });
 }
 
 impl Running {
@@ -69,6 +84,8 @@ impl Running {
             return Err(StartFault::Running);
         }
         let handle = begin();
+        follow(handle.state.clone(), Arc::clone(&self.status));
+        self.status.kick();
         *slot = Some(Entry {
             link: handle.link,
             state: handle.state,
@@ -82,6 +99,7 @@ impl Running {
         let mut slot = self.entry();
         let entry = slot.as_mut().filter(|e| e.running())?;
         entry.link.stop();
+        self.status.kick();
         entry.task.take()
     }
 
@@ -95,5 +113,7 @@ impl Running {
     /// Forgets the ended supervisor.
     pub(crate) fn clear(&self) {
         *self.entry() = None;
+        self.status.kick();
+        self.queue.kick();
     }
 }

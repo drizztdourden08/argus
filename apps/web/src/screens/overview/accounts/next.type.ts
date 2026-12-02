@@ -17,7 +17,6 @@ interface NextActions {
 
 interface NextFeed {
   status: AccountsStatus | null;
-  reload: () => void;
 }
 
 interface AccountSlotProps {

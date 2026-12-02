@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { errorMessage } from '../../api';
 import type { ActionState } from '../overlord.type';
 
-const useAction = (onDone: () => void): ActionState => {
+const useAction = (onDone?: () => void): ActionState => {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -12,7 +12,7 @@ const useAction = (onDone: () => void): ActionState => {
     setProblem(null);
     try {
       await action();
-      onDone();
+      onDone?.();
       return true;
     } catch (failure) {
       setProblem(errorMessage(failure));

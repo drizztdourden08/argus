@@ -59,6 +59,7 @@ pub mod worktrees;
 mod write;
 
 pub use params::scan_boards;
+pub(crate) use params::known_keys_of;
 
 /// Registers every route.
 pub fn register_all(router: &mut Router) {

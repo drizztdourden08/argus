@@ -269,12 +269,19 @@ fn keep_pair(db: &Arc<Db>, log: &Logger, (project, rid): (&str, &str), line: &st
     }
 }
 
+/// Asks for the check docs to be written again: a link or a flag changed a row.
+fn kick_checks(svc: &Services) {
+    if let Some(records) = &svc.records {
+        records.feeds.checks.kick();
+    }
+}
+
 /// The last link pass of every check run, made by the run engine once the log of the run is
 /// whole and before the run is reported ended: the record is linked and the check index reads
 /// the record, however fast the run ended, so whoever sees the run ended finds its `C-n`.
 pub(crate) fn link_on_finish(svc: &Services, runs: &RunService<RunHost>) {
     let (db, log) = (Arc::clone(&svc.db), Arc::clone(&svc.log));
-    let checks = svc.records.as_ref().map(|r| Arc::clone(&r.checks));
+    let records = svc.records.clone();
     runs.on_finish(move |runs, row| {
         if row.name != NAME {
             return;
@@ -282,8 +289,9 @@ pub(crate) fn link_on_finish(svc: &Services, runs: &RunService<RunHost>) {
         if let Some(line) = first_line(runs, &row.scope, &row.id) {
             keep_pair(&db, &log, (&row.scope, &row.id), &line);
         }
-        if let Some(checks) = &checks {
-            checks.rescan();
+        if let Some(records) = &records {
+            records.checks.rescan();
+            records.feeds.checks.kick();
         }
     });
 }
@@ -317,6 +325,7 @@ fn judge(
     let detail = json!({ "project": project, "run": rid, "record": record, "note": note,
         "runFailed": failed, "recordFailed": flagged });
     svc.log.warn("check run changed tracked files", detail);
+    kick_checks(svc);
 }
 
 /// Waits for the run to end. False when the server stops first.
@@ -363,6 +372,7 @@ async fn link_when_printed(
     loop {
         if let Some(line) = first_line(&runs, &project, &rid) {
             keep_pair(&svc.db, &svc.log, (&project, &rid), &line);
+            kick_checks(&svc);
             return;
         }
         if !live(&runs, &project, &rid) {

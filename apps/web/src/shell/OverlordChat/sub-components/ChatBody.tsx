@@ -12,7 +12,7 @@ import { ChatFeed } from './ChatFeed';
 const ChatBody = (props: QueueFeedProps) => {
   const { feed: queueFeed } = props;
   const held = (queueFeed.queue?.held ?? []).map(heldText);
-  const feed = useChatFeed(held, queueFeed.reload);
+  const feed = useChatFeed(held);
   const chat = useChatSettings();
   const usage = useChatUsage(feed.working !== null);
   return (

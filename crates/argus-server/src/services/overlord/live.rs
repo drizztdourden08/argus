@@ -42,6 +42,7 @@ use crate::adapters::overlord::host::SystemChildHost;
 use crate::adapters::overlord::key::DpapiKeyStore;
 use crate::adapters::overlord::spend::SqlLedger;
 use crate::adapters::overlord::transcript::FileTranscripts;
+use crate::services::side_feed::Feed;
 
 const THREAD: &str = LEAD;
 const LABEL: &str = "hosted overlord";
@@ -60,10 +61,13 @@ struct Wakes {
     gate: Arc<ApprovalGate>,
     /// The live transcript; none when no key could be read to redact.
     recorder: Option<Arc<Recorder<FileTranscripts>>>,
+    /// The publishers of the `status` and of the `queue` docs.
+    feeds: (Arc<Feed>, Arc<Feed>),
 }
 
 impl Observer for Wakes {
     fn line(&self, line: &str) {
+        self.feeds.0.kick();
         if let Some(recorder) = &self.recorder {
             recorder.line(line);
         }
@@ -75,6 +79,7 @@ impl Observer for Wakes {
     }
 
     fn sent(&self, line: &str) {
+        self.feeds.1.kick();
         if let Some(recorder) = &self.recorder {
             recorder.add(line);
         }
@@ -101,9 +106,11 @@ impl Observer for Wakes {
             label: Some(LABEL.to_owned()),
         };
         self.hold.attach(THREAD, sink, options);
+        self.feeds.1.kick();
     }
 
     fn stopped(&self) {
+        self.feeds.1.kick();
         self.hold.end();
         self.gate.tap(None);
         if self.unproven.swap(false, Ordering::SeqCst) {
@@ -305,6 +312,10 @@ fn live_observer(
         coord_home: svc.paths.coord_home.clone(),
         gate: Arc::clone(&svc.overlord_approvals),
         recorder: open_recorder(&svc.paths.home, &svc.log, resumed, &svc.overlord_feed),
+        feeds: (
+            Arc::clone(&svc.overlord.status),
+            Arc::clone(&svc.overlord.queue),
+        ),
     }
 }
 

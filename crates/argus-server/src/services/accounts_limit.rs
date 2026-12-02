@@ -56,6 +56,7 @@ impl AccountsService {
             .filter(|at| *at > now);
         self.refusals
             .record(key, now, reset.unwrap_or(now + WINDOW_MS));
+        self.feed.kick();
     }
 
     /// The `limit` object of the account `key`.

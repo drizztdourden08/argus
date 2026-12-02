@@ -84,6 +84,7 @@ async fn save(ctx: Ctx) -> Reply {
     })
     .await?;
     ctx.svc.overlord.keeper.kick();
+    ctx.svc.overlord.status.kick();
     Ok(json_reply(200, &body))
 }
 
@@ -94,6 +95,7 @@ async fn remove(ctx: Ctx) -> Reply {
         status(s)
     })
     .await?;
+    ctx.svc.overlord.status.kick();
     Ok(json_reply(200, &body))
 }
 

@@ -26,7 +26,7 @@ const AccountsOverview = (props: AccountsOverviewProps) => {
   const actions = useAccountActions();
   const { run, steps } = useRunFeed();
   const feed = useNextFeed();
-  const next = useNextActions(feed.reload);
+  const next = useNextActions();
   const compare = useCompareFeed(`${drift?.scannedAt ?? ''}|${run?.finishedAt ?? ''}`);
   const open = findAccount(accounts, selected ?? target.key);
   const close = () => {

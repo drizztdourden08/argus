@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use super::overlord::{keeper, live, rules_tick};
+use super::overlord::{keeper, live, rules_tick, side as overlord_side};
 use super::{
     accounts, activity, agents, cache, deps, notify, procs, records, reminders, runs, stale,
     stalls, sync, wake, wake_relay, worktrees,
@@ -48,11 +48,13 @@ pub(crate) async fn start_all(svc: &Arc<Services>) {
     live::start(svc);
     rules_tick::start(svc);
     keeper::start(svc);
+    overlord_side::start(svc);
     activity::started(svc);
 }
 
 pub(crate) fn stop_all(svc: &Services) {
     activity::stopped(svc);
+    overlord_side::stop(svc);
     keeper::stop(svc);
     rules_tick::stop(svc);
     live::stop(svc);

@@ -10,8 +10,8 @@ import { QueueLine } from './QueueLine';
 import { QueueSection } from './QueueSection';
 
 const QueueTab = (props: QueueFeedProps) => {
-  const { queue, problem, action } = props.feed;
-  const failure = problem ?? action.problem;
+  const { queue, action } = props.feed;
+  const failure = action.problem;
   if (!queue) return <Panel title="Queue">{failure && <Callout tone="danger">{failure}</Callout>}</Panel>;
   return (
     <Panel title="Queue">

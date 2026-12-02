@@ -31,8 +31,8 @@ use crate::reply::json_reply;
 use crate::router::Reply;
 use crate::services::AccountsService;
 use crate::services::accounts::save;
-use crate::services::accounts_shown::{plan_of, shown_of};
-use crate::services::accounts_switch::app_version;
+use crate::services::accounts_shown::plan_of;
+use crate::services::accounts_side::status_body;
 use crate::services::accounts_sync::SYNC_BUSY;
 use crate::{Ctx, RouteOpts, Router};
 
@@ -61,24 +61,10 @@ fn service(ctx: &Ctx) -> Result<Arc<AccountsService>, ApiError> {
 
 async fn listing(ctx: Ctx) -> Reply {
     let accounts = service(&ctx)?;
-    let config = accounts.config();
-    let mut view = config.to_json();
-    if let Some(object) = view.as_object_mut() {
-        object.remove("accounts");
-    }
-    let service = Arc::clone(&accounts);
-    let version = tokio::task::spawn_blocking(move || app_version(&service))
-        .await
-        .ok()
-        .flatten();
     let svc = Arc::clone(&ctx.svc);
-    let shown = tokio::task::spawn_blocking(move || shown_of(&svc, &accounts))
+    let body = tokio::task::spawn_blocking(move || status_body(&svc, &accounts))
         .await
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
-    let body = json!({
-        "accounts": shown.accounts, "config": view, "appVersion": version,
-        "next": shown.next, "run": shown.run,
-    });
     Ok(json_reply(200, &body))
 }
 

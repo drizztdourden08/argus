@@ -9,10 +9,10 @@ import { KeyButton } from './KeyButton';
 
 const ChatControls = () => {
   const status = useOverlordStatus();
-  const action = useAction(status.reload);
-  const state = status.data?.status;
+  const action = useAction();
+  const state = status?.status;
   const running = isRunning(state);
-  const note = running ? RUNNING_WORD : overlordNote(status.data);
+  const note = running ? RUNNING_WORD : overlordNote(status);
   return (
     <Flex gap="sm" align="center">
       <Text variant="caption" tone="muted">{note}</Text>

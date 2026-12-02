@@ -76,6 +76,12 @@ impl ApprovalGate {
         }
     }
 
+    /// A receiver that sees every approval change: a new question, an answer, an expiry.
+    #[must_use]
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changed.subscribe()
+    }
+
     /// Hears every approval change from now on, or none with `None`.
     pub fn tap(&self, tap: Option<Tap>) {
         *self.tap.lock().unwrap_or_else(PoisonError::into_inner) = tap;

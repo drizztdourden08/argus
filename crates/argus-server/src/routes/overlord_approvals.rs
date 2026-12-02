@@ -10,16 +10,15 @@ use serde_json::json;
 use super::overlord::web_only;
 use crate::reply::json_reply;
 use crate::router::Reply;
+use crate::services::overlord::side::approvals_body;
 use crate::{Ctx, RouteOpts, Router};
 
-const LIST: usize = 50;
 const SMALL: usize = 8 * 1024;
 const MESSAGE_MAX: usize = 500;
 
 async fn list(ctx: Ctx) -> Reply {
     web_only(&ctx, false)?;
-    let approvals = ctx.svc.overlord_approvals.recent(LIST);
-    Ok(json_reply(200, &json!({ "approvals": approvals })))
+    Ok(json_reply(200, &approvals_body(&ctx.svc)))
 }
 
 fn refusal(fault: DecideFault) -> ApiError {

@@ -6,9 +6,7 @@ type Editing = OverlordRule | 'new' | null;
 
 interface QueueFeed {
   queue?: OverlordQueue | null;
-  problem?: string | null;
   action: ActionState;
-  reload: () => void;
 }
 
 interface QueueFeedProps {

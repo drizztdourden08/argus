@@ -10,7 +10,7 @@ use argus_core::ids::{is_key, is_scope};
 use argus_core::{ApiError, Coll};
 use argus_sync::SyncService;
 
-use crate::Ctx;
+use crate::{Ctx, Services};
 
 /// The id of the board a caller named: an id, an old key (alias) or a legacy folder. A name
 /// that is no board stays as it is, so the route answers its own not found.
@@ -97,8 +97,14 @@ pub fn scan_boards(coord_home: &Path) -> Vec<String> {
 /// Keys a board page may be served for: the sync service's projects, plus boards on disk.
 #[must_use]
 pub fn known_keys(ctx: &Ctx) -> BTreeSet<String> {
-    let mut keys: BTreeSet<String> = scan_boards(&ctx.svc.paths.coord_home).into_iter().collect();
-    if let Some(sync) = &ctx.svc.sync {
+    known_keys_of(&ctx.svc)
+}
+
+/// [`known_keys`] for code that holds the services and no request.
+#[must_use]
+pub fn known_keys_of(svc: &Services) -> BTreeSet<String> {
+    let mut keys: BTreeSet<String> = scan_boards(&svc.paths.coord_home).into_iter().collect();
+    if let Some(sync) = &svc.sync {
         keys.extend(
             sync.projects()
                 .into_iter()

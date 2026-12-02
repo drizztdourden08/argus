@@ -36,7 +36,7 @@ pub fn machine() -> Vec<Probe> {
 }
 
 /// The collections only the Rust server has.
-const RUST_ONLY: [Coll; 8] = [
+const RUST_ONLY: [Coll; 13] = [
     Coll::Prs,
     Coll::Deps,
     Coll::Stalls,
@@ -45,6 +45,11 @@ const RUST_ONLY: [Coll; 8] = [
     Coll::AccountsState,
     Coll::SyncSteps,
     Coll::Handovers,
+    Coll::Overlord,
+    Coll::AccountsStatus,
+    Coll::Remote,
+    Coll::Releases,
+    Coll::Checks,
 ];
 
 /// The routes of one scope: every collection of the db shim that the Node dashboard also has
