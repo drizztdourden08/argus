@@ -59,7 +59,7 @@ fn hash_files(hasher: &mut DefaultHasher, dir: &Path) {
 fn hash_transcripts(hasher: &mut DefaultHasher, projects: &Path) {
     for project in sub_dirs(projects).unwrap_or_default() {
         for name in file_names(&projects.join(&project)).unwrap_or_default() {
-            if name.ends_with(".jsonl") {
+            if name.strip_suffix(".jsonl").is_some() {
                 (&project, &name).hash(hasher);
             }
         }
