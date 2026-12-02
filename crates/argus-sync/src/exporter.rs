@@ -166,7 +166,7 @@ impl State {
         );
         self.emit_delta(key, &applied, board, before);
         if project {
-            self.after_project_write(key, incremental, &applied);
+            self.after_project_write(&applied);
         }
         Ok(Exported {
             seq: applied.seq,
@@ -187,12 +187,8 @@ impl State {
         docs
     }
 
-    /// Tells the listeners and the portfolio about a project export that changed a doc. The
-    /// first export of a key since start always tells the listeners, so they get a baseline.
-    fn after_project_write(self: &Arc<Self>, key: &str, incremental: bool, applied: &Applied) {
-        if !incremental || !applied.changes.is_empty() {
-            self.announce(key);
-        }
+    /// Tells the portfolio about a project export that changed a doc.
+    fn after_project_write(self: &Arc<Self>, applied: &Applied) {
         if !applied.changes.is_empty() {
             self.schedule_portfolio();
         }

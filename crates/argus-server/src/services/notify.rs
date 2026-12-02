@@ -4,18 +4,20 @@
 //! portfolio scope writes the docs again.
 
 use std::sync::Arc;
-use std::sync::mpsc::{self, Sender};
-use std::thread;
 
+use argus_board::Board;
+use argus_core::Coll;
 use argus_core::clock::{Clock, SystemClock};
 use argus_core::ids::PORTFOLIO;
 use argus_native::{Notifier, NotifyError, RecordingNotifier, Toast};
 use argus_notify::{BoardFacts, Delivery, Notify, Ports, TrayFallback};
+use argus_sync::BoardDelta;
 
 use crate::adapters::activity::ActivityAdapter;
 use crate::adapters::notify::{
     BoardNames, DocStream, LiveConfig, NotifyDocs, TrayBalloon, facts_of,
 };
+use super::deltas::{Hit, Seen, Spec, spawn, touches};
 use crate::boards::BoardReader;
 use crate::{ServeOptions, Services};
 
@@ -125,29 +127,44 @@ pub(crate) fn build(svc: &Services, opts: &ServeOptions) -> Option<Arc<Notify>> 
     )))
 }
 
-type Export = (String, BoardFacts);
+/// The collections the automatic pings read.
+const COLLS: [Coll; 3] = [Coll::Entries, Coll::Items, Coll::Threads];
 
-/// The pings of the exports, in order, off the exporting thread: a toast is a call to the
-/// platform. The thread ends when the last sender is dropped.
-fn worker(notify: Arc<Notify>) -> Option<Sender<Export>> {
-    let (tx, rx) = mpsc::channel::<Export>();
-    let run = move || {
-        for (key, facts) in rx {
-            drop(notify.on_board(&key, &facts));
-        }
-    };
-    thread::Builder::new()
-        .name("notify-board".to_owned())
-        .spawn(run)
-        .ok()
-        .map(|_| tx)
+fn relevant(delta: &BoardDelta) -> bool {
+    delta.key != PORTFOLIO && touches(delta, &COLLS)
 }
 
-fn announce(tx: &Sender<Export>, boards: &BoardReader, key: &str) {
-    if let Some(board) = boards.board(key) {
-        let facts = facts_of(key, &board, boards.overlord_board().as_deref());
-        drop(tx.send((key.to_owned(), facts)));
-    }
+/// The facts of a board, with the Overlord's board beside them.
+fn facts(boards: &BoardReader, key: &str, board: &Board) -> BoardFacts {
+    let overlord = boards.overlord_board();
+    facts_of(key, board, overlord.as_deref())
+}
+
+/// Calls the ping rules for each export that changed an entry, an item or a thread, in order.
+/// The first export of a key it hears of is preceded by the board before it, so the rules have
+/// a baseline. A lag reads every key it has seen again.
+fn listen(svc: &Services, notify: &Arc<Notify>) {
+    let (notify, boards, seen) = (Arc::clone(notify), svc.boards(), Seen::default());
+    let spec = Spec {
+        relevant,
+        window: None,
+        latest_only: true,
+    };
+    spawn(svc, spec, move |hit| match hit {
+        Hit::Delta(delta) => {
+            if let (true, Some(before)) = (seen.first(&delta.key), &delta.before) {
+                drop(notify.on_board(&delta.key, &facts(&boards, &delta.key, before)));
+            }
+            drop(notify.on_board(&delta.key, &facts(&boards, &delta.key, &delta.board)));
+        }
+        Hit::Lagged => {
+            for key in seen.keys() {
+                if let Some(board) = boards.board(&key) {
+                    drop(notify.on_board(&key, &facts(&boards, &key, &board)));
+                }
+            }
+        }
+    });
 }
 
 pub(crate) fn start(svc: &Arc<Services>) {
@@ -158,10 +175,7 @@ pub(crate) fn start(svc: &Arc<Services>) {
     notify.set_door(svc.door().cloned());
     notify.set_localhost_door(svc.localhost_door());
     notify.start();
-    if let (Some(sync), Some(tx)) = (&svc.sync, worker(Arc::clone(notify))) {
-        let boards = svc.boards();
-        sync.on_board(move |key| announce(&tx, &boards, key));
-    }
+    listen(svc, notify);
     let notify = Arc::clone(notify);
     svc.keep(svc.bus.on_reset(move |e| {
         if e.scope == PORTFOLIO {
@@ -173,5 +187,18 @@ pub(crate) fn start(svc: &Arc<Services>) {
 pub(crate) fn stop(svc: &Services) {
     if let Some(notify) = &svc.notify {
         notify.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::deltas::delta_of;
+
+    #[test]
+    fn a_save_outside_its_collections_pings_nothing() {
+        assert!(!relevant(&delta_of("alpha", &[Coll::Log, Coll::Meta])));
+        assert!(relevant(&delta_of("alpha", &[Coll::Log, Coll::Entries])));
+        assert!(!relevant(&delta_of(PORTFOLIO, &[Coll::Entries])));
     }
 }

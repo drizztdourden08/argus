@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use argus_core::remote::SyncRecord;
+use serde_json::Value;
 
 use crate::board::BoardView;
 
@@ -17,6 +18,13 @@ pub trait BoardSource: Send + Sync {
 
     /// The board of a project as the last export left it.
     fn board(&self, scope: &str) -> Option<Arc<BoardView>>;
+
+    /// Takes the board an export just left as the one to read, without a second read of it.
+    /// A source that always reads the latest keeps nothing.
+    fn adopt(&self, _scope: &str, _board: &Arc<Value>) {}
+
+    /// Reads the board of a project again, for a listener that missed exports.
+    fn refresh(&self, _scope: &str) {}
 }
 
 /// What the agent reminders ask the live Claude tasks.

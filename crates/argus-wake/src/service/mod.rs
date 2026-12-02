@@ -13,6 +13,7 @@ mod watch;
 use argus_core::lead::LEAD;
 use std::sync::Arc;
 
+use serde_json::Value;
 use tokio::sync::Notify;
 use tracing::warn;
 
@@ -274,6 +275,21 @@ impl WakeService {
     pub fn on_board(&mut self, scope: &str) {
         self.with_env(|registry, env| registry.on_change(env, scope));
         self.watch_board(scope);
+    }
+
+    /// A board was exported again and `board` is what the export left: the same as
+    /// [`Self::on_board`], reading that shared copy instead of reading the board again.
+    pub fn on_exported(&mut self, scope: &str, board: &Arc<Value>) {
+        self.boards.adopt(scope, board);
+        self.on_board(scope);
+    }
+
+    /// The listener of the exports missed some: every project board is read again and judged.
+    pub fn on_missed(&mut self) {
+        for scope in self.boards.scopes().iter().filter(|s| *s != PORTFOLIO) {
+            self.boards.refresh(scope);
+            self.on_board(scope);
+        }
     }
 
     /// A hard resync wiped the docs of a scope.
