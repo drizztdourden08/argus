@@ -12,6 +12,7 @@ use argus_accounts::find_app_data;
 use argus_accounts::sidebar::LevelDbSidebar;
 use argus_accounts::sync::Route;
 use argus_accounts::sync::backup::{self, UndoReport};
+use argus_accounts::sync::stamp::inputs_stamp;
 use argus_accounts::sync::{
     Compare, Drift, Env, Mode, Progress, Summary, build_compare, chat_counts, drift_left, drift_of,
     lock_running, run, run_onto, scan_and_plan, scan_and_plan_onto,
@@ -19,9 +20,11 @@ use argus_accounts::sync::{
 use argus_accounts::types::{Account, Scope};
 use argus_core::Coll;
 use argus_core::clock::now_ms;
+use argus_core::counters::{self, Counter};
 use serde_json::{Value, json};
 
 use super::AccountsService;
+use super::accounts_drift_skip::KeptStamp;
 use super::accounts_switch;
 use super::tasks::Timer;
 use crate::Services;
@@ -42,6 +45,8 @@ pub(crate) struct SyncState {
     active: AtomicBool,
     /// Which transcripts are valid, kept between scans so an unchanged one is never read again.
     transcripts: Arc<ValidityCache>,
+    /// The inputs of the last completed drift scan, so a tick over the same ones skips.
+    drift_stamp: KeptStamp,
 }
 
 /// Holds the right to run; released when dropped.
@@ -54,6 +59,11 @@ impl Drop for Turn<'_> {
 }
 
 impl SyncState {
+    /// Makes the next periodic drift scan run, whatever the inputs look like.
+    pub(crate) fn forget_drift_stamp(&self) {
+        self.drift_stamp.clear();
+    }
+
     fn take(&self) -> Result<Turn<'_>, String> {
         if self.active.swap(true, Ordering::SeqCst) {
             Err(SYNC_BUSY.to_owned())
@@ -224,6 +234,7 @@ impl AccountsService {
             run(env, mode, &self.docs, on_progress)
         });
         if let Ok(summary) = &result {
+            self.sync.drift_stamp.clear();
             self.put_drift(&settled(mode, summary));
         }
         result
@@ -319,13 +330,37 @@ impl AccountsService {
         self.scan_drift_unturned();
     }
 
-    /// The drift scan itself; the caller holds the turn.
+    /// The periodic scan: skipped when the inputs are those of the last completed scan, which
+    /// was less than an hour ago.
+    pub(crate) fn scan_drift_tick(&self) {
+        let stamp = self.drift_inputs();
+        if stamp.is_some_and(|s| self.sync.drift_stamp.skips(s, Instant::now())) {
+            counters::bump(Counter::DriftScansSkipped);
+            return;
+        }
+        self.scan_drift();
+    }
+
+    /// The fingerprint of what a drift scan reads now, or `None` without the Desktop data folder.
+    fn drift_inputs(&self) -> Option<u64> {
+        let config = self.config();
+        let app = find_app_data(config.app_data.as_deref())?;
+        let projects = self.user_claude().join("projects");
+        Some(inputs_stamp(&app, &projects, &config.accounts))
+    }
+
+    /// The drift scan itself; the caller holds the turn. A completed scan keeps the fingerprint
+    /// of its inputs, taken before it read them.
     fn scan_drift_unturned(&self) {
+        let stamp = self.drift_inputs();
         let accounts = self.config().accounts;
         let scanned = self
             .with_env(|env| scan_and_plan(env).map(|p| (drift_of(&p), chat_counts(&p, &accounts))));
         match scanned {
             Ok(Ok((drift, counts))) => {
+                if let Some(stamp) = stamp {
+                    self.sync.drift_stamp.keep(stamp, Instant::now());
+                }
                 self.put_drift(&drift);
                 if let Err(e) = self.docs.put_chat_counts(&accounts, &counts) {
                     self.log
@@ -348,6 +383,7 @@ impl AccountsService {
     /// holds the storage, a copy was damaged).
     pub fn undo_sync(&self, dir: Option<&str>, force: bool) -> Result<Undone, String> {
         let _turn = self.sync.take()?;
+        self.sync.drift_stamp.clear();
         let root = self.backups()?;
         let chosen = match dir {
             Some(d) => inside(root, Path::new(d))?,
@@ -422,7 +458,7 @@ pub(crate) fn start(svc: &Arc<Services>, accounts: &Arc<AccountsService>) {
         loop {
             let scanning = Arc::clone(&accounts);
             if tokio::task::spawn_blocking(move || {
-                argus_core::heap::scope("accounts-drift", || scanning.scan_drift());
+                argus_core::heap::scope("accounts-drift", || scanning.scan_drift_tick());
             })
             .await
             .is_err()

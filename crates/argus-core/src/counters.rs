@@ -39,9 +39,11 @@ pub enum Counter {
     /// Board file reads the exporter did not parse: the text was the one the last export of the
     /// key was parsed from, so that board was exported again.
     ExportsUnparsed,
+    /// Periodic accounts drift scans skipped because their inputs were unchanged.
+    DriftScansSkipped,
 }
 
-const NAMES: [&str; 14] = [
+const NAMES: [&str; 15] = [
     "exports",
     "exportBytesParsed",
     "docsBuilt",
@@ -56,6 +58,7 @@ const NAMES: [&str; 14] = [
     "collsReused",
     "nativeResponder",
     "exportsUnparsed",
+    "driftScansSkipped",
 ];
 
 static VALUES: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];

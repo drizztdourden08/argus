@@ -309,6 +309,7 @@ impl AccountsService {
     /// Replaces the settings.
     pub fn set_config(&self, config: AccountsConfig) {
         *self.config.write().unwrap_or_else(PoisonError::into_inner) = config;
+        self.sync.forget_drift_stamp();
         self.feed.kick();
     }
 

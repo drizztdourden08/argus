@@ -47,6 +47,7 @@ pub(crate) mod accounts_review;
 pub(crate) mod accounts_rules;
 pub(crate) mod accounts_run;
 pub(crate) mod accounts_shown;
+pub(crate) mod accounts_drift_skip;
 pub(crate) mod accounts_side;
 pub(crate) mod accounts_switch;
 pub(crate) mod accounts_switch_check;
