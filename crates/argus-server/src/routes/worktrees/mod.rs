@@ -44,7 +44,7 @@ use crate::reply::json_reply;
 use crate::router::Reply;
 use crate::routes::blocking::blocking;
 use crate::routes::params;
-use crate::services::worktrees::publish;
+use crate::services::worktrees::{poke, publish};
 use crate::{AuthKind, Ctx, RouteOpts, Router};
 
 mod auto_plan;
@@ -136,6 +136,7 @@ async fn serve<I: Send + 'static, T: Send + 'static>(
     let out = blocking(move || {
         let out = call(&service, &input);
         publish(&svc, &service, &key);
+        poke();
         out
     })
     .await?;

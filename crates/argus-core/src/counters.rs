@@ -35,9 +35,11 @@ pub enum Counter {
     CollsRebuilt,
     /// Collections an export kept from the last one because their inputs did not change.
     CollsReused,
+    /// Native window-manager checks made by the process responder (no child started).
+    NativeResponder,
 }
 
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "exports",
     "exportBytesParsed",
     "docsBuilt",
@@ -51,6 +53,7 @@ const NAMES: [&str; 13] = [
     "docsDiffed",
     "collsRebuilt",
     "collsReused",
+    "nativeResponder",
 ];
 
 static VALUES: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];

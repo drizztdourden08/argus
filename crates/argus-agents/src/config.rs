@@ -198,7 +198,7 @@ fn user_home() -> PathBuf {
 impl Default for ReconcilerOptions {
     fn default() -> Self {
         Self {
-            reconcile_ms: 2 * MINUTE_MS,
+            reconcile_ms: 10 * MINUTE_MS,
             orphan_wake_ms: 15 * MINUTE_MS,
             orphan_clear_ms: 30 * MINUTE_MS,
             idle_wake_ms: 5 * MINUTE_MS,

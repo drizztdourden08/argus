@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use argus_worktrees::Service as WorktreeService;
 use serde_json::json;
+use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::Instant;
 
@@ -17,8 +18,24 @@ use super::config::Timing;
 use super::publish::{publish, publish_derived, publish_scratch};
 use crate::Services;
 
-const PUMP_EVERY: Duration = Duration::from_millis(2000);
+/// How often the pump looks while it has work in hand: a debounce running, a deletion job moving
+/// or leftovers waiting to be measured.
+const PUMP_BUSY: Duration = Duration::from_millis(2000);
+/// How often the pump looks when it has nothing in hand. A poke wakes it sooner.
+const PUMP_IDLE: Duration = Duration::from_secs(60);
+/// Poked by whoever queues a scan or changes a request, so an idle pump looks at once.
+static POKE: Notify = Notify::const_new();
 const TASK: &str = "worktrees";
+
+/// Wakes the pump now. Called after a scan is queued and after a route changed a request.
+pub(crate) fn poke() {
+    POKE.notify_one();
+}
+
+/// How long the pump sleeps before it looks without being poked.
+fn pump_wait(busy: bool) -> Duration {
+    if busy { PUMP_BUSY } else { PUMP_IDLE }
+}
 
 /// The projects that have a board.
 fn projects(service: &WorktreeService) -> Vec<String> {
@@ -141,6 +158,14 @@ impl Pump {
         waited(pending, &self.scanned, more, now)
     }
 
+    /// Whether something is in hand that needs the short look: a debounce, a job or leftovers.
+    fn busy(&self, service: &WorktreeService) -> bool {
+        !self.debounce.is_empty()
+            || projects(service)
+                .iter()
+                .any(|key| !service.jobs(key).is_empty() || service.pending_count(key) > 0)
+    }
+
     /// The projects whose deletion jobs or removal requests changed since the last tick.
     fn moved(&mut self, service: &WorktreeService, keys: &[String]) -> Vec<String> {
         let mut moved = Vec::new();
@@ -175,9 +200,12 @@ impl Pump {
 }
 
 async fn pump_loop(svc: Arc<Services>, service: Arc<WorktreeService>, mut pump: Pump) {
-    let mut ticker = tokio::time::interval(PUMP_EVERY);
     loop {
-        ticker.tick().await;
+        let wait = pump_wait(pump.busy(&service));
+        tokio::select! {
+            () = POKE.notified() => {}
+            () = tokio::time::sleep(wait) => {}
+        }
         pump.tick(&svc, &service).await;
     }
 }
@@ -219,6 +247,12 @@ pub(super) fn stop(svc: &Services) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pump_sleeps_long_only_when_idle() {
+        assert_eq!(pump_wait(true), PUMP_BUSY);
+        assert_eq!(pump_wait(false), PUMP_IDLE);
+    }
 
     #[test]
     fn waited_keeps_unscanned_and_old_keys_only() {

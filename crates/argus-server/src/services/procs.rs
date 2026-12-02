@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use argus_native::TrayFiles;
 use argus_procs::{
-    Killer, Options, Ports, PowerShellResponder, ProcsConfig, ProcsService, RULES_FILE, Responder,
+    Killer, Options, Ports, NativeResponder, ProcsConfig, ProcsService, RULES_FILE, Responder,
     Sampler, SystemKiller, SystemSampler,
 };
 use serde_json::Value;
@@ -67,7 +67,7 @@ fn ports(svc: &Services, opts: &ProcsOptions) -> Ports {
         responder: opts
             .responder
             .clone()
-            .unwrap_or_else(|| Arc::new(PowerShellResponder)),
+            .unwrap_or_else(|| Arc::new(NativeResponder)),
         killer: opts
             .killer
             .clone()

@@ -23,6 +23,7 @@ mod timers;
 mod watch;
 
 pub(crate) use publish::publish;
+pub(crate) use timers::poke;
 
 /// How the scanner starts; the fields after `enabled` are seams for tests.
 #[derive(Clone)]

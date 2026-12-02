@@ -4,6 +4,7 @@
 //! lock, and wake threads through the wake service.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use argus_agents::config::{ReaperOptions, ReconcilerOptions, WatcherOptions};
 use argus_agents::{
@@ -11,12 +12,17 @@ use argus_agents::{
     start as every,
 };
 use argus_core::Coll;
+use argus_sync::BoardDelta;
 use serde_json::Value;
 use tokio::runtime::Handle;
 
 use crate::adapters::activity::ActivityAdapter;
 use crate::adapters::agents::{AgentBoards, AgentDocs, AgentWakes};
+use crate::services::deltas::{Hit, Spec, spawn, touches};
 use crate::{ServeOptions, Services};
+
+/// A burst of agent saves is reconciled once, after this long.
+const BURST: Duration = Duration::from_secs(2);
 
 /// Which of the sub-agent services run; a test turns one off.
 #[derive(Clone, Copy)]
@@ -102,6 +108,24 @@ fn run_until_stop<T: Tick>(svc: &Services, service: &Arc<T>) {
     });
 }
 
+fn agents_moved(delta: &BoardDelta) -> bool {
+    touches(delta, &[Coll::Agents])
+}
+
+/// Reconciles on every save that moved an agent record. The loop of `run_until_stop` stays as the
+/// safety sweep, at the reconciler's own long period.
+fn reconcile_on_deltas(svc: &Services, reconciler: &Arc<AgentReconciler>) {
+    let reconciler = Arc::clone(reconciler);
+    let spec = Spec {
+        relevant: agents_moved,
+        window: Some(BURST),
+        latest_only: true,
+    };
+    spawn(svc, spec, move |_hit: Hit| {
+        let _report = reconciler.tick();
+    });
+}
+
 /// The live fields join the `agents` docs of every project export before they are stored.
 fn overlay(svc: &Services, watcher: &Arc<AgentWatcher>) {
     let Some(sync) = &svc.sync else {
@@ -123,6 +147,7 @@ pub(crate) fn start(svc: &Arc<Services>) {
     }
     if let Some(reconciler) = &svc.agent_reconciler {
         run_until_stop(svc, reconciler);
+        reconcile_on_deltas(svc, reconciler);
     }
     if let Some(watcher) = &svc.agent_watcher {
         run_until_stop(svc, watcher);

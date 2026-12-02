@@ -39,6 +39,7 @@ fn judge(svc: &Services, service: &WorktreeService, scans: &UnboundedSender<Stri
     let ended = service.agents_ended(key);
     if rules || ended {
         let _ = scans.send(key.to_owned());
+        super::timers::poke();
     }
     publish(svc, service, key);
 }
