@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use argus_agents::board::{put_back, records};
-use argus_agents::record::{Record, filled, id_of};
+use argus_agents::record::{Record, filled, id_of, slim};
 use argus_agents::{AgentsError, Board, BoardStore};
 use argus_board::roles;
 use argus_board::store::{LockWait, with_board_async};
@@ -38,23 +38,35 @@ impl AgentBoards {
     }
 }
 
-fn board_of(root: &Value) -> Board {
-    Board {
-        agents: records(root, "agents"),
-        threads: records(root, "threads"),
-        items: Vec::new(),
-    }
-}
-
-/// The agents of a board that name a transcript file; only those records are copied, never the
-/// rest of the shared board.
-fn transcript_agents_of(root: &Value) -> Vec<Record> {
+/// The agents of a board: the ones `whole` accepts copied as they are, the rest cut down to the
+/// fields a pass reads from an ended record.
+fn agents_of(root: &Value, whole: &dyn Fn(&Record) -> bool) -> Vec<Record> {
     let Some(docs) = root.get("agents").and_then(Value::as_object) else {
         return Vec::new();
     };
     docs.values()
         .filter_map(Value::as_object)
-        .filter(|record| filled(record, "transcriptFile").is_some())
+        .map(|agent| if whole(agent) { agent.clone() } else { slim(agent) })
+        .collect()
+}
+
+fn board_of(root: &Value, whole: &dyn Fn(&Record) -> bool) -> Board {
+    Board {
+        agents: agents_of(root, whole),
+        threads: records(root, "threads"),
+        items: Vec::new(),
+    }
+}
+
+/// The agents of a board that name a transcript file and that `keep` accepts; only those records
+/// are copied, never the rest of the shared board.
+fn transcript_agents_of(root: &Value, keep: &dyn Fn(&Record) -> bool) -> Vec<Record> {
+    let Some(docs) = root.get("agents").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    docs.values()
+        .filter_map(Value::as_object)
+        .filter(|record| filled(record, "transcriptFile").is_some() && keep(record))
         .cloned()
         .collect()
 }
@@ -63,7 +75,7 @@ fn transcript_agents_of(root: &Value) -> Vec<Record> {
 fn write_board_of(root: &Value) -> Board {
     Board {
         items: records(root, "items"),
-        ..board_of(root)
+        ..board_of(root, &|_| true)
     }
 }
 
@@ -92,13 +104,17 @@ impl BoardStore for AgentBoards {
     }
 
     fn snapshot(&self, key: &str) -> Option<Board> {
-        self.boards.board(key).map(|b| board_of(&b))
+        self.view(key, &|_| true)
     }
 
-    fn transcript_agents(&self, key: &str) -> Vec<Record> {
+    fn view(&self, key: &str, whole: &dyn Fn(&Record) -> bool) -> Option<Board> {
+        self.boards.board(key).map(|b| board_of(&b, whole))
+    }
+
+    fn transcript_agents(&self, key: &str, keep: &dyn Fn(&Record) -> bool) -> Vec<Record> {
         self.boards
             .board(key)
-            .map(|b| transcript_agents_of(&b))
+            .map(|b| transcript_agents_of(&b, keep))
             .unwrap_or_default()
     }
 
@@ -137,14 +153,42 @@ mod tests {
             },
             "threads": { "T-1": { "id": "T-1" } }
         });
-        let found = transcript_agents_of(&root);
+        let found = transcript_agents_of(&root, &|_| true);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0]["id"], "A-1");
     }
 
     #[test]
+    fn an_agent_the_filter_refuses_is_not_copied() {
+        let root = json!({
+            "agents": {
+                "A-1": { "id": "A-1", "transcriptFile": "a.jsonl" },
+                "A-2": { "id": "A-2", "transcriptFile": "b.jsonl" }
+            }
+        });
+        let found = transcript_agents_of(&root, &|a| id_of(a) == "A-2");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0]["id"], "A-2");
+    }
+
+    #[test]
+    fn an_ended_agent_keeps_only_the_fields_a_pass_reads() {
+        let root = json!({
+            "agents": {
+                "A-1": { "id": "A-1", "status": "done", "transcriptFile": "a", "result": "long", "note": "n" },
+                "A-2": { "id": "A-2", "status": "working", "result": "kept" }
+            }
+        });
+        let board = board_of(&root, &|a| a["status"] == "working");
+        let by_id = |id: &str| board.agents.iter().find(|a| id_of(a) == id).unwrap();
+        assert_eq!(by_id("A-1").get("result"), None);
+        assert_eq!(by_id("A-1")["transcriptFile"], "a");
+        assert_eq!(by_id("A-2")["result"], "kept");
+    }
+
+    #[test]
     fn a_board_without_agents_gives_none() {
-        assert_eq!(transcript_agents_of(&json!({})).len(), 0);
+        assert_eq!(transcript_agents_of(&json!({}), &|_| true).len(), 0);
     }
 
     #[test]

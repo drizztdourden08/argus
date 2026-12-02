@@ -10,6 +10,7 @@ use crate::error::AgentsError;
 use crate::evidence::Env;
 use crate::iso::format_iso;
 use crate::ports::{ActivityLine, Ports, WakeEvent};
+use crate::record::{Record, needs_whole};
 use crate::schedule::Tick;
 use crate::text::clip;
 use argus_core::lead::LEAD;
@@ -163,7 +164,9 @@ impl AgentReconciler {
     }
 
     fn reconcile_project(&self, project: &str, at: i64, asleep: bool, run: &mut Run) {
-        let Some(mirror) = self.ports.store.snapshot(project) else {
+        let reopen_ms = self.opts.reopen_ms;
+        let whole = |agent: &Record| needs_whole(agent, at, reopen_ms);
+        let Some(mirror) = self.ports.store.view(project, &whole) else {
             return;
         };
         if mirror.agents.is_empty() {
@@ -232,7 +235,7 @@ impl AgentReconciler {
         let main = self
             .ports
             .store
-            .snapshot(&overlord)
+            .view(&overlord, &|_| false)
             .and_then(|b| b.lead())
             .unwrap_or_else(|| LEAD.to_owned());
         let mut by: Vec<&str> = Vec::new();

@@ -60,6 +60,60 @@ pub fn claude_id_of(record: &Record) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Whether the status is a live one, whatever else the record says.
+#[must_use]
+pub fn has_live_status(record: &Record) -> bool {
+    text(record, "status").is_some_and(|s| LIVE_STATUSES.contains(&s))
+}
+
+/// Whether a reconcile pass at `at` needs the whole record: it runs, or it was closed `done` or
+/// `stopped` within `reopen_ms`, so the pass may reopen it. Any other record is only read for
+/// the fields of [`ENDED_KEYS`].
+#[must_use]
+pub fn needs_whole(record: &Record, at: i64, reopen_ms: i64) -> bool {
+    let closed = matches!(text(record, "status"), Some("done" | "stopped"));
+    has_live_status(record)
+        || (closed && at - ms_of(record, "finishedAt").unwrap_or(0) <= reopen_ms)
+}
+
+/// The fields the reconcile pass and the evidence read from an ended record that is too old to
+/// reopen: its ids and transcript (the claimed ids, the duplicate groups, the session folders),
+/// the flags that rank it as the keeper of a duplicate group, and the fields a keeper takes over.
+pub const ENDED_KEYS: [&str; 23] = [
+    "id",
+    "status",
+    "thread",
+    "transcriptFile",
+    "claudeId",
+    "hookId",
+    "source",
+    "leadBound",
+    "archivedAt",
+    "deletedAt",
+    "finishedAt",
+    "duplicateOf",
+    "lost",
+    "modelUsed",
+    "name",
+    "task",
+    "model",
+    "modelWhy",
+    "kind",
+    "item",
+    "branch",
+    "worktree",
+    "checkinMin",
+];
+
+/// The record cut down to [`ENDED_KEYS`].
+#[must_use]
+pub fn slim(record: &Record) -> Record {
+    ENDED_KEYS
+        .iter()
+        .filter_map(|key| record.get(*key).map(|v| ((*key).to_owned(), v.clone())))
+        .collect()
+}
+
 /// Whether the agent counts as running: a live status that is not archived or deleted.
 #[must_use]
 pub fn is_live(record: &Record) -> bool {

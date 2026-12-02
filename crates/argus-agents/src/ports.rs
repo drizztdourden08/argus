@@ -16,14 +16,21 @@ pub trait BoardStore: Send + Sync {
     fn projects(&self) -> Vec<String>;
     /// The exported mirror of a board, the cheap place to look first.
     fn snapshot(&self, key: &str) -> Option<Board>;
-    /// The agents of a board that name a transcript file, the only ones the watcher follows. An
-    /// implementation may build them without copying the rest of the board.
-    fn transcript_agents(&self, key: &str) -> Vec<Record> {
+    /// The mirror of a board for a pass that needs only some agents whole: those `whole` accepts
+    /// come as they are, the others cut down to `record::ENDED_KEYS`. An implementation may copy
+    /// less than [`Self::snapshot`] does; the default is the full snapshot.
+    fn view(&self, key: &str, whole: &dyn Fn(&Record) -> bool) -> Option<Board> {
+        let _ = whole;
+        self.snapshot(key)
+    }
+    /// The agents of a board that name a transcript file and that `keep` accepts, the only ones
+    /// the watcher follows. An implementation may build them without copying the rest of the board.
+    fn transcript_agents(&self, key: &str, keep: &dyn Fn(&Record) -> bool) -> Vec<Record> {
         let board = self.snapshot(key).unwrap_or_default();
         board
             .agents
             .into_iter()
-            .filter(|a| filled(a, "transcriptFile").is_some())
+            .filter(|a| filled(a, "transcriptFile").is_some() && keep(a))
             .collect()
     }
     /// Runs `change` on the board under its lock and saves it. The implementation loads the file,

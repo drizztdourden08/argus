@@ -91,7 +91,8 @@ impl AgentWatcher {
         let mut states = self.lock();
         let mut seen = HashSet::new();
         for project in self.ports.store.projects() {
-            for agent in &self.ports.store.transcript_agents(&project) {
+            let keep = |agent: &Record| self.needs_poll(&states, &project, agent, now);
+            for agent in &self.ports.store.transcript_agents(&project, &keep) {
                 self.poll_agent(&mut states, &project, agent, now, &mut seen);
             }
         }
@@ -122,6 +123,20 @@ impl AgentWatcher {
             .entry(key)
             .or_insert_with(|| Tracked::new(project, id_of(agent), file.into()));
         self.follow(tracked, agent, live, now);
+    }
+
+    /// Whether a poll does anything with the agent: it is followed now, or already tracked (its
+    /// state is kept for as long as the agent is on the board). Any other agent is skipped by
+    /// [`Self::poll_agent`] without a trace, so the board need not copy it.
+    fn needs_poll(
+        &self,
+        states: &HashMap<String, Tracked>,
+        project: &str,
+        agent: &Record,
+        now: i64,
+    ) -> bool {
+        states.contains_key(&state_key(project, id_of(agent)))
+            || self.wanted(None, agent, is_live(agent), now)
     }
 
     fn wanted(&self, tracked: Option<&Tracked>, agent: &Record, live: bool, now: i64) -> bool {
