@@ -81,7 +81,12 @@ pub fn run(call: &mut Call<'_>) -> Outcome {
     let Some(input) = input::read(&mut call.inv.stdin) else {
         return Ok(());
     };
-    let Some(cwd) = input::folder(&input, &call.inv.cwd) else {
+    let found = if event.starts_with("subagent-") {
+        input::folder_or_ancestor(&input, &call.inv.cwd)
+    } else {
+        input::folder(&input, &call.inv.cwd)
+    };
+    let Some(cwd) = found else {
         return Ok(());
     };
     let hook = Hook::new(&call.inv.env, &call.inv.cwd, cwd, input);
