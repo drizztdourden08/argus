@@ -55,11 +55,12 @@ pub fn run(inv: &mut Invocation) -> i32 {
 }
 
 /// Runs `coord` for this process with its arguments (the words after `coord`): the entry of the
-/// `argus coord` fast path. Nothing but the standard library is started.
+/// `argus coord` fast path. A served verb goes to the running server first (see
+/// [`client::served`]); the files are the fallback.
 #[must_use]
 pub fn run_process(argv: Vec<String>) -> i32 {
     let mut inv = Invocation::from_process(argv);
-    let code = run(&mut inv);
+    let code = client::served::serve(&mut inv).unwrap_or_else(|| run(&mut inv));
     inv.stdout.flush().ok();
     inv.stderr.flush().ok();
     code

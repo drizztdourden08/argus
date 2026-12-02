@@ -20,7 +20,7 @@
 mod adopt;
 mod agent_dispatch;
 mod agent_result;
-mod alive;
+pub(crate) mod alive;
 mod autostart;
 mod binding;
 mod context;

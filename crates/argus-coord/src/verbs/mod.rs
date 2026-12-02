@@ -3,7 +3,7 @@
 
 pub mod agent;
 mod demo;
-mod hook;
+pub(crate) mod hook;
 pub mod remote;
 pub mod shared;
 pub mod thread;

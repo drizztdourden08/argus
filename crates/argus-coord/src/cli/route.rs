@@ -107,6 +107,36 @@ pub fn module_of(verb: &str) -> Option<&'static str> {
     VERBS.iter().find(|(v, _)| *v == verb).map(|(_, m)| *m)
 }
 
+/// The modules the server runs in place of the CLI: the work, thread and agent groups. The remote
+/// verbs, `dashboard`, `demo` and anything that starts a process stay on the CLI.
+const SERVED: [&str; 17] = [
+    "thread", "dispatch", "board", "purge", "tick", "sync", "item", "test", "types", "entry",
+    "action", "lock", "log", "inbox", "agent", "build", "launcher",
+];
+
+/// Whether the call is a `hook`.
+#[must_use]
+pub fn is_hook(argv: &[String]) -> bool {
+    parse_args(argv)
+        .positional
+        .first()
+        .is_some_and(|verb| module_of(verb) == Some("hook"))
+}
+
+/// Whether the server may run the call: every hook but `listen`, and the served groups.
+#[must_use]
+pub fn is_served(argv: &[String]) -> bool {
+    let args = parse_args(argv);
+    let Some((verb, rest)) = args.positional.split_first() else {
+        return false;
+    };
+    match module_of(verb) {
+        Some("hook") => rest.first().is_some_and(|event| event != "listen"),
+        Some(module) => SERVED.contains(&module),
+        None => false,
+    }
+}
+
 /// The verb and its positional words, as the shadow guard reads them.
 fn shadow_words(verb: &str, positional: &[String], module: &str) -> Vec<String> {
     if TAKES_VERB.contains(&module) {
