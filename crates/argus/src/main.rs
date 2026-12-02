@@ -23,6 +23,12 @@ use clap::{Parser, Subcommand};
 use tokio_util::sync::CancellationToken;
 use tray::TrayAction;
 
+/// mimalloc hands freed pages back to the OS soon after a burst. The Windows process heap kept
+/// the peak of every large transient (a board parsed again on export, a write under the lock)
+/// committed for good, so the private bytes only went up.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser)]
 #[command(
     name = "argus",
