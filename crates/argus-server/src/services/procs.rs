@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use argus_native::TrayFiles;
 use argus_procs::{
-    Killer, Options, Ports, NativeResponder, ProcsConfig, ProcsService, RULES_FILE, Responder,
+    Killer, NativeResponder, Options, Ports, ProcsConfig, ProcsService, RULES_FILE, Responder,
     Sampler, SystemKiller, SystemSampler,
 };
 use serde_json::Value;

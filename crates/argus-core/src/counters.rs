@@ -25,8 +25,6 @@ pub enum Counter {
     BoardFileReads,
     /// Bytes of board JSON parsed outside the exporter.
     BoardFileBytes,
-    /// `powershell.exe` children started by the process responder.
-    SpawnResponder,
     /// Exports skipped because the board equals the one last exported.
     ExportsSkipped,
     /// Documents an export passed to the store after the per-document diff.
@@ -39,7 +37,7 @@ pub enum Counter {
     NativeResponder,
 }
 
-const NAMES: [&str; 14] = [
+const NAMES: [&str; 13] = [
     "exports",
     "exportBytesParsed",
     "docsBuilt",
@@ -48,7 +46,6 @@ const NAMES: [&str; 14] = [
     "exporterReads",
     "boardFileReads",
     "boardFileBytes",
-    "spawnResponder",
     "exportsSkipped",
     "docsDiffed",
     "collsRebuilt",
@@ -90,10 +87,10 @@ mod tests {
 
     #[test]
     fn a_bump_shows_in_the_snapshot() {
-        let before = get(Counter::SpawnResponder);
-        bump(Counter::SpawnResponder);
-        add(Counter::SpawnResponder, 2);
-        assert!(get(Counter::SpawnResponder) >= before + 3);
-        assert!(snapshot()["spawnResponder"].as_u64().unwrap() >= before + 3);
+        let before = get(Counter::NativeResponder);
+        bump(Counter::NativeResponder);
+        add(Counter::NativeResponder, 2);
+        assert!(get(Counter::NativeResponder) >= before + 3);
+        assert!(snapshot()["nativeResponder"].as_u64().unwrap() >= before + 3);
     }
 }
