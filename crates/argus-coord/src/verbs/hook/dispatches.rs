@@ -50,9 +50,11 @@ fn head_of(text: &str) -> String {
     words.join(" ").chars().take(HEAD_CHARS).collect()
 }
 
-/// The pending dispatch a starting sub-agent most likely is: the same thread, the one whose
-/// prompt head is the sub-agent's own first prompt, else the same type, else the oldest of the
-/// thread. It leaves the list (which is written back, aged).
+/// The pending dispatch a starting sub-agent is: the same thread, and the one whose prompt
+/// head is the sub-agent's own first prompt. Arrival order never decides. When the prompt is
+/// not readable yet, a dispatch is taken only when it is the one of its type, or the one left;
+/// with several to choose from none is taken, and a dispatch nobody claims ages out. The list
+/// is written back, aged.
 pub fn take_dispatch(
     board: &mut Board,
     thread: &str,
@@ -79,13 +81,18 @@ pub fn take_dispatch(
             kind == "general-purpose"
         }
     };
-    let pick = mine
-        .iter()
-        .find(same_prompt)
-        .or_else(|| mine.iter().find(same_type))
-        .or(mine.first())
-        .copied();
+    let pick = if own_head.is_some() {
+        mine.iter().find(same_prompt).copied()
+    } else {
+        only(mine.iter().filter(same_type)).or_else(|| only(mine.iter()))
+    };
     let taken = pick.map(|i| list.remove(i));
     set(board, "agentDispatches", Value::Array(list));
     taken
+}
+
+/// The one entry of an iterator; `None` for none or several.
+fn only<'a>(mut it: impl Iterator<Item = &'a usize>) -> Option<usize> {
+    let first = it.next().copied();
+    if it.next().is_some() { None } else { first }
 }
