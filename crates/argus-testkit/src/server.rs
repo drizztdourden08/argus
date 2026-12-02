@@ -3,8 +3,9 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use argus_board::store::truth::lookup;
 use argus_core::Paths;
 use argus_core::clock::{ManualClock, now_ms};
 use argus_server::{ServeMode, ServeOptions, ServerHandle, Services, serve};
@@ -234,13 +235,31 @@ impl TestServer {
         SseReader::open(self.port, &req.header("Accept", "text/event-stream")).await
     }
 
-    /// The board file of a key, parsed.
+    /// The board file of a key, parsed. While the board truth runs, the file lags its commits
+    /// by design, so this first waits until the truth has flushed every commit made so far.
     ///
     /// # Panics
-    /// When there is no such board.
+    /// When there is no such board, or the truth does not flush it within 10 s.
     #[must_use]
     pub fn board(&self, key: &str) -> Value {
+        self.await_flush(key);
         read_json(&self.coord_home.join(key).join("board.json"))
+    }
+
+    /// Waits until the truth installed for this home, if any, has written the key's last
+    /// commit to `board.json`.
+    fn await_flush(&self, key: &str) {
+        let Some(truth) = lookup(&self.coord_home) else {
+            return;
+        };
+        let Some(seq) = truth.seq(key) else {
+            return;
+        };
+        let until = Instant::now() + Duration::from_secs(10);
+        while !truth.flushed(key, seq) {
+            assert!(Instant::now() < until, "the truth never flushed {key}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 
     /// Stops the server; the homes are removed unless `keep`.
