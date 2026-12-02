@@ -8,11 +8,26 @@ use argus_launchers::{ListFilter, RunService, parse_iso};
 use argus_store::Db;
 use argus_wake::service::WakeService;
 use argus_wake::service::driver::lock;
+use serde_json::{Map, Value};
 
 use super::activity::ActivityAdapter;
 use super::runs::RunHost;
 use crate::boards::BoardReader;
 use crate::{WakeHook, WakeRequest};
+
+/// The fields of a board that a [`LauncherBoard`] keeps, `runDefs` left out. The agents, items
+/// and the other big collections are never copied.
+const LAUNCHER_FIELDS: [&str; 9] = [
+    "project",
+    "kind",
+    "createdAt",
+    "launchers",
+    "builds",
+    "threads",
+    "handedBuild",
+    "handedAt",
+    "audit",
+];
 
 /// What the launcher wakes read, and the one thing they do.
 pub struct StaleHost {
@@ -73,10 +88,16 @@ impl StaleEnv for StaleHost {
             .collect()
     }
 
+    /// Copies only the fields a launcher board reads, never the whole board: a deep copy of
+    /// every board each tick held tens of MB that the heap kept once it was freed.
     fn board(&self, scope: &str) -> Option<LauncherBoard> {
-        let mut board = self.boards.owned(scope)?;
-        board.as_object_mut()?.remove("runDefs");
-        serde_json::from_value(board).ok()
+        let board = self.boards.board(scope)?;
+        let root = board.as_object()?;
+        let slim: Map<String, Value> = LAUNCHER_FIELDS
+            .iter()
+            .filter_map(|&name| root.get(name).map(|v| (name.to_owned(), v.clone())))
+            .collect();
+        serde_json::from_value(Value::Object(slim)).ok()
     }
 
     fn lead(&self, scope: &str) -> Option<String> {
