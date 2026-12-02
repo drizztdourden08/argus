@@ -216,6 +216,10 @@ impl AgentWatcher {
 }
 
 impl Tick for AgentWatcher {
+    fn name(&self) -> &'static str {
+        "agent-watcher"
+    }
+
     fn period_ms(&self) -> u64 {
         u64::try_from(self.opts.poll_ms).unwrap_or(1000)
     }

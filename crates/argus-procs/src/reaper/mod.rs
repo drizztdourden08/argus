@@ -241,6 +241,10 @@ impl Inner {
 
     /// One reaper pass over a sample, after it was evaluated.
     pub(crate) fn reap(&self, state: &mut ReaperState, sample: &Sample, guard: &GuardCtx) {
+        argus_core::heap::scope("procs-reaper", || self.reap_pass(state, sample, guard));
+    }
+
+    fn reap_pass(&self, state: &mut ReaperState, sample: &Sample, guard: &GuardCtx) {
         let cfg = self.options.config.reaper;
         if !cfg.enabled {
             return;

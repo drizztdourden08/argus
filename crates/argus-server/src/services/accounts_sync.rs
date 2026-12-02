@@ -417,7 +417,9 @@ pub(crate) fn start(svc: &Arc<Services>, accounts: &Arc<AccountsService>) {
     let task = tokio::spawn(async move {
         loop {
             let scanning = Arc::clone(&accounts);
-            if tokio::task::spawn_blocking(move || scanning.scan_drift())
+            if tokio::task::spawn_blocking(move || {
+                argus_core::heap::scope("accounts-drift", || scanning.scan_drift());
+            })
                 .await
                 .is_err()
             {

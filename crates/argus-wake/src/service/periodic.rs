@@ -45,6 +45,10 @@ impl WakeService {
 
     /// Run everything that is due: windows, the registry check, the reminders, the prune.
     pub fn tick(&mut self) {
+        argus_core::heap::scope("wake-pass", || self.tick_due());
+    }
+
+    fn tick_due(&mut self) {
         self.engine.tick();
         self.pump();
         let now = self.clock.now_ms();

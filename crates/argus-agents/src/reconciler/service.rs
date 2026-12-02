@@ -273,6 +273,10 @@ impl AgentReconciler {
 }
 
 impl Tick for AgentReconciler {
+    fn name(&self) -> &'static str {
+        "agent-reconciler"
+    }
+
     fn period_ms(&self) -> u64 {
         u64::try_from(self.opts.reconcile_ms).unwrap_or(120_000)
     }

@@ -10,6 +10,10 @@ use std::time::Duration;
 struct Counter(AtomicUsize);
 
 impl Tick for Counter {
+    fn name(&self) -> &'static str {
+        "counter"
+    }
+
     fn period_ms(&self) -> u64 {
         10
     }

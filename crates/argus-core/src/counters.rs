@@ -90,6 +90,24 @@ pub fn snapshot() -> Value {
     let (trims, trim_ms) = crate::heap::trims();
     out.insert("heapTrims".to_owned(), json!(trims));
     out.insert("heapTrimMs".to_owned(), json!(trim_ms));
+    out.insert("heapScopes".to_owned(), scopes_json());
+    Value::Object(out)
+}
+
+fn scopes_json() -> Value {
+    let scopes = crate::heap::scopes();
+    let mut out = Map::new();
+    for (name, s) in &scopes {
+        out.insert(
+            (*name).to_owned(),
+            json!({
+                "runs": s.runs,
+                "lastPeakMb": megabytes(s.last_peak),
+                "maxPeakMb": megabytes(s.max_peak),
+                "lastKeptMb": megabytes(s.last_kept),
+            }),
+        );
+    }
     Value::Object(out)
 }
 

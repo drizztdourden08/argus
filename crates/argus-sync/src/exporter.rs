@@ -184,6 +184,17 @@ impl State {
         board: Arc<Board>,
         stamp: Option<Stamp>,
     ) -> Result<Exported, ApiError> {
+        argus_core::heap::scope("board-export", || {
+            self.export_unscoped(key, board, stamp)
+        })
+    }
+
+    fn export_unscoped(
+        self: &Arc<Self>,
+        key: &str,
+        board: Arc<Board>,
+        stamp: Option<Stamp>,
+    ) -> Result<Exported, ApiError> {
         let project = key != PORTFOLIO;
         counters::bump(Counter::Exports);
         let lock = self.export_lock(key);

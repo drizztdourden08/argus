@@ -229,6 +229,10 @@ impl AgentReaper {
 }
 
 impl Tick for AgentReaper {
+    fn name(&self) -> &'static str {
+        "agent-reaper"
+    }
+
     fn period_ms(&self) -> u64 {
         u64::try_from(self.opts.poll_ms).unwrap_or(60_000)
     }

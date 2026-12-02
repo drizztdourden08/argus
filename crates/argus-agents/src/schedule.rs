@@ -7,6 +7,8 @@ use tokio::time::{MissedTickBehavior, interval};
 
 /// A service that does one poll when asked.
 pub trait Tick: Send + Sync + 'static {
+    /// The name the poll's heap use is recorded under.
+    fn name(&self) -> &'static str;
     /// Milliseconds between polls.
     fn period_ms(&self) -> u64;
     /// One poll. Faults are logged by the service itself; none stops the loop.
@@ -34,7 +36,9 @@ pub fn start<T: Tick>(service: Arc<T>) -> ServiceHandle {
         loop {
             ticker.tick().await;
             let svc = Arc::clone(&service);
-            if let Err(err) = tokio::task::spawn_blocking(move || svc.run_once()).await {
+            if let Err(err) = tokio::task::spawn_blocking(move || {
+                argus_core::heap::scope(svc.name(), || svc.run_once());
+            }).await {
                 tracing::warn!(%err, "agent service poll failed");
             }
         }
