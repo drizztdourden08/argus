@@ -45,7 +45,7 @@ pub(super) async fn load_boards(ctx: &Ctx) -> Result<Boards, ApiError> {
     blocking(move || {
         let reader = svc.boards();
         keys.into_iter()
-            .filter_map(|key| reader.owned(&key).map(|board| (key, board)))
+            .filter_map(|key| reader.board(&key).map(|board| (key, board)))
             .collect()
     })
     .await

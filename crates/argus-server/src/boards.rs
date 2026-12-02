@@ -11,7 +11,6 @@ use argus_board::error::BoardError;
 use argus_board::roles;
 use argus_board::store::{board_path, read_board};
 use argus_core::boards::Role;
-use argus_core::counters::{self, Counter};
 use argus_sync::{ProjectRow, SyncService};
 
 const ENDED: [&str; 2] = ["done", "archived"];
@@ -41,13 +40,6 @@ impl BoardReader {
                 .flatten()
                 .map(Arc::new)
         })
-    }
-
-    /// A deep copy of the board of a key, for code that changes or hands on its own copy.
-    #[must_use]
-    pub fn owned(&self, key: &str) -> Option<Board> {
-        counters::bump(Counter::BoardClones);
-        self.board(key).map(|b| Board::clone(&b))
     }
 
     /// The board file of a key as it is on disk now, else the last good copy. For a board that
