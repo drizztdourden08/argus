@@ -108,6 +108,15 @@ impl OldAgents {
     }
 }
 
+impl<'a> IntoIterator for &'a OldAgents {
+    type Item = &'a dyn Fields;
+    type IntoIter = Box<dyn Iterator<Item = &'a dyn Fields> + 'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -74,12 +74,11 @@ impl<'a> Pass<'a> {
             let Some(id) = claude_id_of(&self.cur(agent)) else {
                 continue;
             };
-            match slots.get(&id) {
-                Some(&at) => groups[at].1.push(agent),
-                None => {
-                    slots.insert(id.clone(), groups.len());
-                    groups.push((id, vec![agent]));
-                }
+            if let Some(&at) = slots.get(&id) {
+                groups[at].1.push(agent);
+            } else {
+                slots.insert(id.clone(), groups.len());
+                groups.push((id, vec![agent]));
             }
         }
         groups

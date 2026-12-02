@@ -88,19 +88,28 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn a_brief_answers_its_text_fields_and_its_flags() {
+    fn sample() -> Brief {
         let rec = json!({
             "id": "A-1", "status": "done", "transcriptFile": "a.jsonl", "claudeId": "abc",
             "hookId": "", "leadBound": true, "lost": false, "archivedAt": "2020-01-01", "task": "t"
         });
-        let brief = Brief::of("A-1", &rec);
+        Brief::of("A-1", &rec)
+    }
+
+    #[test]
+    fn a_brief_answers_its_text_fields() {
+        let brief = sample();
         assert_eq!(brief.id(), "A-1");
         assert_eq!(brief.text("id"), Some("A-1"));
         assert_eq!(brief.text("status"), Some("done"));
         assert_eq!(brief.text("hookId"), Some(""));
         assert_eq!(brief.text("thread"), None);
         assert_eq!(brief.text("task"), None);
+    }
+
+    #[test]
+    fn a_brief_answers_its_flags() {
+        let brief = sample();
         assert!(brief.is_set("leadBound"));
         assert!(brief.is_set("archivedAt"));
         assert!(!brief.is_set("lost"));
