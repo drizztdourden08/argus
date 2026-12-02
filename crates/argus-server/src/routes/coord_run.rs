@@ -38,7 +38,10 @@ fn refused(code: ErrorCode, why: &str) -> ApiError {
 fn no_page(ctx: &Ctx) -> Result<(), ApiError> {
     let marked = ctx.headers.contains_key("origin") || ctx.headers.contains_key("sec-fetch-site");
     if marked {
-        return Err(refused(ErrorCode::Forbidden, "coord run is for the CLI only"));
+        return Err(refused(
+            ErrorCode::Forbidden,
+            "coord run is for the CLI only",
+        ));
     }
     Ok(())
 }

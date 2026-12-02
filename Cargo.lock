@@ -335,6 +335,7 @@ dependencies = [
  "argus-agents",
  "argus-board",
  "argus-cache",
+ "argus-coord",
  "argus-core",
  "argus-dns",
  "argus-launchers",

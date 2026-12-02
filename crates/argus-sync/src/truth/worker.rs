@@ -32,7 +32,11 @@ impl Worker {
     /// Ends the thread once it has written what it was told about.
     pub(super) fn stop(&self) {
         drop(self.tx.send(Msg::Stop));
-        let join = self.join.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let join = self
+            .join
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         if let Some(join) = join {
             drop(join.join());
         }

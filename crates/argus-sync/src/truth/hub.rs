@@ -124,7 +124,9 @@ impl Hub {
 
     fn all(&self) -> Vec<(String, Arc<Entry>)> {
         let map = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        map.iter().map(|(k, e)| (k.clone(), Arc::clone(e))).collect()
+        map.iter()
+            .map(|(k, e)| (k.clone(), Arc::clone(e)))
+            .collect()
     }
 
     /// The board from memory, else from the rows. The caller holds the gate.
@@ -270,15 +272,17 @@ impl Hub {
 
     pub(super) fn release_all(&self) {
         for (_, entry) in self.all() {
-            entry.gate.lock().unwrap_or_else(PoisonError::into_inner).lock = None;
+            entry
+                .gate
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .lock = None;
         }
     }
 
     /// Drops the boards nobody used for ten minutes, unless a flush is owed.
     pub(super) fn sweep(&self) {
-        self.memory.evict_idle(|key| {
-            self.known(key)
-                .is_some_and(|entry| !entry.is_clean())
-        });
+        self.memory
+            .evict_idle(|key| self.known(key).is_some_and(|entry| !entry.is_clean()));
     }
 }

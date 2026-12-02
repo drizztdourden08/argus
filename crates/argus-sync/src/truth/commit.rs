@@ -35,12 +35,7 @@ pub(super) fn persist(
 }
 
 /// Runs `f` on the board of `key` as one commit.
-pub(super) fn run(
-    hub: &Hub,
-    key: &str,
-    create: bool,
-    f: Mutation<'_>,
-) -> Result<(), BoardError> {
+pub(super) fn run(hub: &Hub, key: &str, create: bool, f: Mutation<'_>) -> Result<(), BoardError> {
     let entry = hub.entry(key)?;
     let mut gate = entry.gate.lock().unwrap_or_else(PoisonError::into_inner);
     let _inside = InCommit::enter();

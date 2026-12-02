@@ -92,7 +92,10 @@ impl Truth {
         recover::run(&hub);
         let worker = worker::Worker::spawn(Arc::clone(&hub), rx);
         let truth = Arc::new(Truth { hub, worker });
-        install(state.coord_home(), Arc::clone(&truth) as Arc<dyn BoardTruth>);
+        install(
+            state.coord_home(),
+            Arc::clone(&truth) as Arc<dyn BoardTruth>,
+        );
         *state.truth.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&truth));
         truth
     }

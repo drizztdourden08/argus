@@ -57,9 +57,7 @@ fn exported_shas(hub: &Hub, key: &str) -> Result<HashMap<(String, String), Strin
                 "SELECT coll, id, exported_sha FROM board_docs \
                  WHERE scope = ?1 AND exported_sha IS NOT NULL",
             )?;
-            let rows = st.query_map(params![key], |r| {
-                Ok(((r.get(0)?, r.get(1)?), r.get(2)?))
-            })?;
+            let rows = st.query_map(params![key], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?;
             rows.collect::<Result<HashMap<_, _>, _>>()
         })
         .map_err(|e| store_err(&argus_store::StoreError::from(e)))
@@ -83,16 +81,26 @@ fn hash_base(hub: &Hub, key: &str, truth: &Board, file: &Board) -> Result<Board,
     let ids: HashSet<&(String, String)> = mine.keys().chain(theirs.keys()).collect();
     for id in ids {
         let was = shas.get(id);
-        let same = |texts: &HashMap<(String, String), String>| {
-            texts.get(id).filter(|t| Some(&sha(t)) == was)
-        };
-        let doc = same(&mine).or_else(|| same(&theirs));
+        let doc = unchanged(&mine, id, was).or_else(|| unchanged(&theirs, id, was));
         place(&mut base, id, doc)?;
     }
     Ok(base)
 }
 
-fn place(base: &mut Board, (coll, id): &(String, String), doc: Option<&String>) -> Result<(), BoardError> {
+/// The text of a doc on one side when it still has the exported sha.
+fn unchanged<'a>(
+    texts: &'a HashMap<(String, String), String>,
+    id: &(String, String),
+    was: Option<&String>,
+) -> Option<&'a String> {
+    texts.get(id).filter(|t| Some(&sha(t)) == was)
+}
+
+fn place(
+    base: &mut Board,
+    (coll, id): &(String, String),
+    doc: Option<&String>,
+) -> Result<(), BoardError> {
     let Some(members) = base.get_mut(coll).and_then(Value::as_object_mut) else {
         return Ok(());
     };

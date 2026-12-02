@@ -46,7 +46,8 @@ impl Harness {
         let dashboard = tempfile::tempdir().expect("dashboard home");
         make_home(home.path());
         let paths = Paths::new(home.path(), Some(dashboard.path().to_path_buf()));
-        let db = Arc::new(Db::open(&dashboard.path().join("dashboard.db"), Bus::new()).expect("db"));
+        let db =
+            Arc::new(Db::open(&dashboard.path().join("dashboard.db"), Bus::new()).expect("db"));
         let config = argus_core::config::load_config(&paths, None).expect("config");
         let log = Logger::new(
             dashboard.path().join("server.log"),
@@ -71,7 +72,8 @@ impl Harness {
     }
 
     fn start(&self) -> Arc<Truth> {
-        self.sync.start_truth(Arc::clone(&self.told) as Arc<dyn TruthEvents>)
+        self.sync
+            .start_truth(Arc::clone(&self.told) as Arc<dyn TruthEvents>)
     }
 
     fn home(&self) -> &Path {
@@ -216,9 +218,7 @@ fn file_commits(home: &Path, count: usize) {
             }
             std::thread::sleep(Duration::from_millis(2));
         };
-        let mut board = read_board_file(home, "beta")
-            .expect("read")
-            .expect("board");
+        let mut board = read_board_file(home, "beta").expect("read").expect("board");
         bump(&mut board, "F");
         save_board(home, &board).expect("save");
         drop(lock);
@@ -247,7 +247,11 @@ fn a_file_changed_behind_owed_commits_is_merged_backed_up_and_told() {
     let backups = std::fs::read_dir(h.home().join("beta"))
         .expect("dir")
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with("board.conflict."))
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("board.conflict.")
+        })
         .count();
     assert_eq!(backups, 1);
 }
@@ -262,7 +266,10 @@ fn stop_flushes_every_board_and_frees_the_locks() {
     })
     .expect("commit");
     h.sync.stop_truth();
-    assert_eq!(h.file("beta")["items"]["I-1"]["title"], json!("kept by stop"));
+    assert_eq!(
+        h.file("beta")["items"]["I-1"]["title"],
+        json!("kept by stop")
+    );
     assert_eq!(h.lock_file("beta").exists(), false);
     assert_eq!(h.lock_file("alpha").exists(), false);
 }

@@ -191,7 +191,9 @@ async fn debounce_loop(state: Arc<State>, mut rx: UnboundedReceiver<String>) {
 fn changed(state: &Arc<State>, key: String) {
     match state.truth() {
         Some(truth) => {
-            drop(tokio::task::spawn_blocking(move || truth.file_changed(&key)));
+            drop(tokio::task::spawn_blocking(move || {
+                truth.file_changed(&key)
+            }));
         }
         None => state.export_key(&key),
     }
