@@ -26,6 +26,7 @@ mod caller_lookup;
 mod cli_args;
 mod client;
 mod client_config;
+mod client_served;
 mod dashboard_verb;
 mod dashboard_verb_run;
 mod demo_seed;
