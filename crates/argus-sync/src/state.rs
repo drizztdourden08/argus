@@ -27,9 +27,6 @@ pub(crate) fn clear_marks(b: &mut Board) {
     }
 }
 
-/// What listens for a project board that was exported again; it is given the key.
-pub(crate) type BoardListener = Arc<dyn Fn(&str) + Send + Sync>;
-
 /// The shared state.
 pub(crate) struct State {
     pub opts: SyncOptions,
@@ -40,7 +37,6 @@ pub(crate) struct State {
     pub last_event_at: Mutex<Option<String>>,
     pub stopped: AtomicBool,
     pub portfolio_pending: AtomicBool,
-    pub listeners: Mutex<Vec<BoardListener>>,
     /// Counts what can change the project list: board exports and board events.
     pub generation: AtomicU64,
     pub projects: ProjectsCache,
@@ -65,7 +61,6 @@ impl State {
             last_event_at: Mutex::new(None),
             stopped: AtomicBool::new(true),
             portfolio_pending: AtomicBool::new(false),
-            listeners: Mutex::new(Vec::new()),
             generation: AtomicU64::new(0),
             projects: ProjectsCache::default(),
             caches: Mutex::new(HashMap::new()),
@@ -114,18 +109,6 @@ impl State {
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(key.to_owned(), board);
-    }
-
-    /// Tells every listener that the board of a project was exported.
-    pub fn announce(&self, key: &str) {
-        let now: Vec<BoardListener> = self
-            .listeners
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        for listener in now {
-            listener(key);
-        }
     }
 
     /// Takes the last export of a key; the export puts it back, updated, when it succeeds.

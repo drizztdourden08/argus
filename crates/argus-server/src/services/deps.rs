@@ -13,12 +13,14 @@ use std::time::Duration;
 use argus_board::deps::{
     DepError, Done, Sweep, Transition, ack as ack_dep, off, reconcile_board_from, sweep_from,
 };
+use argus_core::Coll;
 use argus_core::ids::PORTFOLIO;
 use argus_core::{ApiError, ErrorCode};
+use argus_sync::BoardDelta;
 use argus_wake::service::driver::lock;
 use serde_json::json;
-use tokio::runtime::Handle;
 
+use super::deltas::{Hit, Spec, spawn, touches};
 use super::tasks::Timer;
 use crate::Services;
 use crate::boards::CachedBoards;
@@ -171,28 +173,39 @@ fn sweep_all(svc: &Services) {
     }
 }
 
-/// Reconciles each exported project board. The listener runs on the exporting thread, so it
-/// only hands the key to a blocking task. It holds the services weakly: the sync service lives
-/// inside them.
-fn listen(svc: &Arc<Services>, handle: Handle) {
-    let Some(sync) = &svc.sync else {
-        return;
-    };
+/// The collections a reconcile reads: the items that wait on or are asked for, and the mirrors.
+const COLLS: [Coll; 2] = [Coll::Items, Coll::Deps];
+
+/// A burst of saves of one board is reconciled once, after this long.
+const BURST: Duration = Duration::from_millis(250);
+
+fn relevant(delta: &BoardDelta) -> bool {
+    delta.key != PORTFOLIO && touches(delta, &COLLS)
+}
+
+/// Reconciles each exported project board that changed an item or a mirror, the latest of a
+/// burst only, on a blocking thread. A lag reconciles every dependency again.
+fn listen(svc: &Arc<Services>) {
     let me: Weak<Services> = Arc::downgrade(svc);
-    sync.on_board(move |key| {
-        if key == PORTFOLIO {
+    let spec = Spec {
+        relevant,
+        window: Some(BURST),
+        latest_only: true,
+    };
+    spawn(svc, spec, move |hit| {
+        let Some(svc) = me.upgrade() else {
             return;
-        }
-        if let Some(svc) = me.upgrade() {
-            let key = key.to_owned();
-            handle.spawn_blocking(move || reconcile_exported(&svc, &key));
+        };
+        match hit {
+            Hit::Delta(delta) => reconcile_exported(&svc, &delta.key),
+            Hit::Lagged => sweep_all(&svc),
         }
     });
 }
 
+/// Sweeps at start, which is the baseline the exports no longer give, then every few minutes.
 async fn sweep_loop(svc: Arc<Services>) {
     loop {
-        tokio::time::sleep(SWEEP_EVERY).await;
         let held = Arc::clone(&svc);
         if tokio::task::spawn_blocking(move || sweep_all(&held))
             .await
@@ -203,6 +216,7 @@ async fn sweep_loop(svc: Arc<Services>) {
                 json!({ "err": "the sweep stopped on a panic" }),
             );
         }
+        tokio::time::sleep(SWEEP_EVERY).await;
     }
 }
 
@@ -210,7 +224,7 @@ pub(crate) fn start(svc: &Arc<Services>) {
     if svc.shadow {
         return;
     }
-    listen(svc, Handle::current());
+    listen(svc);
     if svc.tasks.runs(Timer::Deps) {
         svc.tasks
             .keep(TASK, tokio::spawn(sweep_loop(Arc::clone(svc))));
@@ -219,4 +233,17 @@ pub(crate) fn start(svc: &Arc<Services>) {
 
 pub(crate) fn stop(svc: &Services) {
     svc.tasks.abort(TASK);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::deltas::delta_of;
+
+    #[test]
+    fn a_save_outside_its_collections_reconciles_nothing() {
+        assert!(!relevant(&delta_of("alpha", &[Coll::Log, Coll::Meta])));
+        assert!(relevant(&delta_of("alpha", &[Coll::Log, Coll::Items])));
+        assert!(!relevant(&delta_of(PORTFOLIO, &[Coll::Deps])));
+    }
 }

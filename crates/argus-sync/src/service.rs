@@ -129,17 +129,6 @@ impl SyncService {
         self.state.deltas.subscribe()
     }
 
-    /// Calls `listener` with the key each time the board of a project was exported and a doc
-    /// changed, and for the first export of a key since start. The listener runs on the exporting thread, so it returns quickly
-    /// and hands slow work to another thread.
-    pub fn on_board(&self, listener: impl Fn(&str) + Send + Sync + 'static) {
-        self.state
-            .listeners
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(Arc::new(listener));
-    }
-
     /// Stops the watcher and every pending export.
     pub fn stop(&self) {
         self.state.stopped.store(true, Ordering::SeqCst);

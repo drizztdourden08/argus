@@ -5,8 +5,10 @@
 
 use std::sync::{Arc, Mutex};
 
+use argus_core::Coll;
 use argus_core::clock::{Clock, SystemClock};
-use argus_sync::SyncService;
+use argus_core::ids::PORTFOLIO;
+use argus_sync::{BoardDelta, SyncService};
 use argus_wake::config::WakeConfig;
 use argus_wake::service::driver::{self, SharedWake, lock};
 use argus_wake::service::{WakeDeps, WakeService};
@@ -18,6 +20,7 @@ use crate::adapters::activity::ActivityAdapter;
 use crate::adapters::wake::{
     SqlFaultStore, SqlWakeStore, WakeBoards, WakeDocs, WatcherLive, applied_of,
 };
+use super::deltas::{Hit, Seen, Spec, spawn, touches};
 use crate::{ServeOptions, Services};
 
 fn deps(svc: &Services, boards: &Arc<WakeBoards>, clock: Arc<dyn Clock>) -> WakeDeps {
@@ -33,19 +36,52 @@ fn deps(svc: &Services, boards: &Arc<WakeBoards>, clock: Arc<dyn Clock>) -> Wake
     }
 }
 
-/// Hangs the wake service on the sync service: each applied owner post asks the policy, each
-/// exported board refreshes the registry. Hooks that fire after the stop are ignored.
-fn link(sync: &SyncService, wake: &SharedWake, boards: &Arc<WakeBoards>, stop: &CancellationToken) {
+/// Hangs the wake service on the sync service: each applied owner post asks the policy. Hooks
+/// that fire after the stop are ignored. The exported boards reach it through [`listen`].
+fn link(sync: &SyncService, wake: &SharedWake, stop: &CancellationToken) {
     let (service, stop) = (Arc::clone(wake), stop.clone());
     sync.hooks().on_applied(move |post| {
         if !stop.is_cancelled() {
             lock(&service).on_applied(&applied_of(post));
         }
     });
-    let (service, boards) = (Arc::clone(wake), Arc::clone(boards));
-    sync.on_board(move |key| {
-        boards.refresh(key);
-        lock(&service).on_board(key);
+}
+
+/// The collections whose change the wake service reads. The inbox is not a doc: an ack moves the
+/// thread's doc with it.
+const COLLS: [Coll; 6] = [
+    Coll::Threads,
+    Coll::Items,
+    Coll::Tests,
+    Coll::Agents,
+    Coll::Entries,
+    Coll::Deps,
+];
+
+fn relevant(delta: &BoardDelta) -> bool {
+    delta.key != PORTFOLIO && touches(delta, &COLLS)
+}
+
+/// Hands each board export that changed what the wake service reads to the engine, in order, on
+/// its own task. The first export of a key it hears of is preceded by the board before it, so
+/// the item diff has a baseline. A lag reads every board again.
+fn listen(svc: &Services, wake: &SharedWake) {
+    let service = Arc::clone(wake);
+    let seen = Seen::default();
+    let spec = Spec {
+        relevant,
+        window: None,
+        latest_only: false,
+    };
+    spawn(svc, spec, move |hit| match hit {
+        Hit::Delta(delta) => {
+            let mut wake = lock(&service);
+            if let (true, Some(before)) = (seen.first(&delta.key), &delta.before) {
+                wake.on_exported(&delta.key, before);
+            }
+            wake.on_exported(&delta.key, &delta.board);
+        }
+        Hit::Lagged => lock(&service).on_missed(),
     });
 }
 
@@ -86,7 +122,7 @@ pub(crate) fn build(svc: &Services, opts: &ServeOptions) -> Option<Arc<Mutex<Wak
         &config,
         true,
     )));
-    link(sync, &wake, &boards, &svc.stop);
+    link(sync, &wake, &svc.stop);
     Some(wake)
 }
 
@@ -95,6 +131,7 @@ pub(crate) fn start(svc: &Arc<Services>) {
         return;
     };
     lock(wake).start();
+    listen(svc, wake);
     if svc.tasks.runs(crate::services::tasks::Timer::Wake) {
         let driver = driver::spawn(Arc::clone(wake));
         let stop = svc.stop.clone();
@@ -110,5 +147,18 @@ pub(crate) fn start(svc: &Arc<Services>) {
 pub(crate) fn stop(svc: &Services) {
     if let Some(wake) = &svc.wake {
         lock(wake).stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::deltas::delta_of;
+
+    #[test]
+    fn a_save_outside_its_collections_wakes_nothing() {
+        assert!(!relevant(&delta_of("alpha", &[Coll::Log, Coll::Meta])));
+        assert!(relevant(&delta_of("alpha", &[Coll::Log, Coll::Items])));
+        assert!(!relevant(&delta_of(PORTFOLIO, &[Coll::Items])));
     }
 }

@@ -58,19 +58,26 @@ impl WakeBoards {
         Some(view)
     }
 
-    /// Reads the board of a key again, as just exported.
-    pub fn refresh(&self, key: &str) {
-        let Some(board) = self.reader.board(key) else {
-            return;
-        };
+    fn keep(&self, key: &str, board: &Arc<Board>) {
         self.kept
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.to_owned(), view_of(&board));
+            .insert(key.to_owned(), view_of(board));
     }
 }
 
 impl BoardSource for WakeBoards {
+    fn adopt(&self, scope: &str, board: &Arc<Board>) {
+        self.keep(scope, board);
+    }
+
+    /// Reads the board of a key again, as just exported.
+    fn refresh(&self, scope: &str) {
+        if let Some(board) = self.reader.board(scope) {
+            self.keep(scope, &board);
+        }
+    }
+
     fn overlord(&self) -> String {
         self.overlord.clone()
     }
@@ -84,7 +91,7 @@ impl BoardSource for WakeBoards {
             .collect()
     }
 
-    /// The portfolio board holds the dependency ledger. The sync service announces no export of
+    /// The portfolio board holds the dependency ledger. The delta listeners hear no export of
     /// it, so its file time is looked at on each read and the copy is parsed again only when it moved.
     fn board(&self, scope: &str) -> Option<Arc<BoardView>> {
         if scope == PORTFOLIO {
