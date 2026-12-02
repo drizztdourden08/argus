@@ -366,6 +366,8 @@ impl SyncService {
             .run(scope, async move {
                 if hard {
                     state.reset_key(scope)?;
+                } else {
+                    state.forget_key(scope);
                 }
                 let out = if scope == PORTFOLIO {
                     state.refresh_portfolio().await?

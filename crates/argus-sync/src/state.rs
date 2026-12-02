@@ -144,6 +144,15 @@ impl State {
         self.opts.db.docs().clear(key)
     }
 
+    /// Forgets what a key last exported, under its export lock, so its next export builds every
+    /// doc again. A resync asks for that: what the docs read beyond the board (a launcher's last
+    /// play, the clock) may have moved while the board did not.
+    pub fn forget_key(&self, key: &str) {
+        let lock = self.export_lock(key);
+        let _held = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(self.take_cache(key));
+    }
+
     /// Sends a delta to whoever listens; nobody listening is fine.
     pub fn send_delta(&self, delta: BoardDelta) {
         drop(self.deltas.send(Arc::new(delta)));
