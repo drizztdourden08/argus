@@ -188,7 +188,8 @@ pub fn sweep(home: &Path) -> Result<Sweep, DepError> {
 /// The ledger cannot be read.
 pub fn sweep_from(home: &Path, source: &dyn BoardSource) -> Result<Sweep, DepError> {
     let now = now_ms();
-    let ids = deps_in(&ledger::read_from(source)?)
+    let ledger = ledger::read_from(source)?;
+    let ids = deps_in(&ledger)
         .into_iter()
         .filter(|d| watched(d, now))
         .map(|d| d.id);
@@ -214,7 +215,8 @@ pub fn reconcile_board_from(
     project: &str,
 ) -> Result<Sweep, DepError> {
     let now = now_ms();
-    let ids = deps_in(&ledger::read_from(source)?)
+    let ledger = ledger::read_from(source)?;
+    let ids = deps_in(&ledger)
         .into_iter()
         .filter(|d| watched(d, now) && (d.from.project == project || d.to.project == project))
         .map(|d| d.id);
