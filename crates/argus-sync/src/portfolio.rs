@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use argus_board::portfolio::{
     dispatch_entry, import_portfolio_entries, needs_reconcile, project_keys, reconcile, shape,
-    summarize,
+    summarize_held,
 };
 use argus_board::store::{LockWait, with_board_async};
 use argus_board::{Board, BoardError};
@@ -75,7 +75,7 @@ fn retry_all(home: &std::path::Path, p: &mut Board) -> Result<Vec<String>, Board
 impl State {
     fn card_with_runs(&self, key: &str, p: &Board) -> Value {
         let board = self.board(key);
-        let mut card = summarize(self.coord_home(), key, p, board.as_deref());
+        let mut card = summarize_held(self.coord_home(), key, p, board.as_deref());
         let runs = self.opts.runs.as_ref();
         let play = card["master"]["play"].as_str().map(str::to_owned);
         if let (Some(play), Some(master)) =

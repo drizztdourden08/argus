@@ -272,7 +272,13 @@ pub fn summarize(home: &Path, key: &str, p: &Board, board: Option<&Board>) -> Va
     } else {
         None
     };
-    let board = board.or(loaded.as_ref());
+    summarize_held(home, key, p, board.or(loaded.as_ref()))
+}
+
+/// The card of a project from the board the caller holds, never from the disk: the server
+/// passes its cached copy, and a project it holds none of is a "not started" card.
+#[must_use]
+pub fn summarize_held(home: &Path, key: &str, p: &Board, board: Option<&Board>) -> Value {
     let reg = match &p["projects"][key] {
         Value::Null => json!({"key": key, "name": key}),
         r => r.clone(),

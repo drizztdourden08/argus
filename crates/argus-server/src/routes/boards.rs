@@ -12,7 +12,8 @@ use crate::{Ctx, RouteOpts, Router};
 
 async fn listing(ctx: Ctx) -> Reply {
     let home = ctx.svc.paths.coord_home.clone();
-    let rows = blocking(move || board_table::list(&home)).await?;
+    let reader = ctx.svc.boards();
+    let rows = blocking(move || board_table::list(&home, &reader)).await?;
     Ok(json_reply(200, &Value::Array(rows)))
 }
 

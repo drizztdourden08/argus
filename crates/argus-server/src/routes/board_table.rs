@@ -7,13 +7,14 @@ use argus_board::BoardError;
 use argus_board::json::set;
 use argus_board::names::display_name;
 use argus_board::roles::{is_argus, is_overlord};
-use argus_board::store::{read_board, with_board};
+use argus_board::store::with_board;
 use argus_core::ApiError;
 use argus_core::boards::{self, Boards, BoardsError};
 use argus_core::ids::PORTFOLIO;
 use serde_json::{Value, json};
 
 use super::params::scan_boards;
+use crate::boards::BoardReader;
 
 const NAME_MAX: usize = 30;
 const BAD_NAME: &str = "a board name is 1 to 30 characters";
@@ -28,8 +29,8 @@ fn legacy_role(home: &Path, id: &str) -> Value {
     }
 }
 
-fn legacy_row(home: &Path, id: &str, registry: &Value) -> Value {
-    let board = read_board(home, id).ok().flatten();
+fn legacy_row(home: &Path, reader: &BoardReader, id: &str, registry: &Value) -> Value {
+    let board = reader.board(id);
     let named = board.as_ref().and_then(|b| b["name"].as_str());
     let registered = registry["projects"][id]["name"].as_str();
     json!({
@@ -50,22 +51,20 @@ fn has_entry(table: &Boards, key: &str) -> bool {
 
 /// Every board: the table's entries, then the folders that have no entry.
 #[must_use]
-pub fn list(home: &Path) -> Vec<Value> {
+pub fn list(home: &Path, reader: &BoardReader) -> Vec<Value> {
     let table = boards::load(home).unwrap_or_default();
     let mut rows: Vec<Value> = table
         .boards
         .iter()
         .map(|(id, b)| json!({ "id": id, "name": b.name, "aliases": b.aliases, "role": b.role }))
         .collect();
-    let registry = read_board(home, PORTFOLIO)
-        .ok()
-        .flatten()
-        .unwrap_or(Value::Null);
+    let held = reader.board(PORTFOLIO);
+    let registry = held.as_deref().unwrap_or(&Value::Null);
     rows.extend(
         scan_boards(home)
             .iter()
             .filter(|key| !has_entry(&table, key))
-            .map(|key| legacy_row(home, key, &registry)),
+            .map(|key| legacy_row(home, reader, key, registry)),
     );
     rows
 }

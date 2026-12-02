@@ -11,7 +11,7 @@ mod profile;
 mod registry;
 
 pub use boards::{apply_owner_op, needs_reconcile, reconcile};
-pub use cards::summarize;
+pub use cards::{summarize, summarize_held};
 pub use deliver::{PortfolioImport, dispatch_entry, import_portfolio_entries};
 pub(crate) use profile::export_owner;
 pub use registry::{project_keys, shape};
