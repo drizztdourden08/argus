@@ -15,8 +15,10 @@ impl State {
     async fn truth_copy(&self, key: &str) -> Option<Result<Option<Arc<Board>>, BoardError>> {
         let truth = self.truth()?;
         let key = key.to_owned();
-        let read = tokio::task::spawn_blocking(move || truth.read(&key)).await;
-        Some(read.unwrap_or_else(|e| Err(BoardError::Io(std::io::Error::other(e)))))
+        match tokio::task::spawn_blocking(move || truth.read(&key)).await {
+            Ok(read) => Some(read),
+            Err(e) => Some(Err(std::io::Error::other(e).into())),
+        }
     }
 
     /// The board of `key` as it is now; `None` when there is none.

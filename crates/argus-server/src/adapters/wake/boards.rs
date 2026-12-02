@@ -20,8 +20,11 @@ pub struct WakeBoards {
     overlord: String,
     reader: BoardReader,
     kept: RwLock<HashMap<String, Arc<BoardView>>>,
-    portfolio: Mutex<Option<(SystemTime, Arc<BoardView>)>>,
+    portfolio: Mutex<Option<(PortfolioStamp, Arc<BoardView>)>>,
 }
+
+/// When the portfolio file last changed, and the truth's commit count of it.
+type PortfolioStamp = (SystemTime, Option<u64>);
 
 /// A board as the wake logic sees it. The view shares the board it is given, so the board is
 /// not copied.
@@ -48,9 +51,13 @@ impl WakeBoards {
         }
     }
 
-    /// The portfolio board, parsed again only when its file changed.
+    /// The portfolio board, parsed again only when its file changed or the board truth
+    /// committed it (the file lags those commits until their flush).
     fn portfolio_view(&self) -> Option<Arc<BoardView>> {
-        let stamp = self.reader.modified(PORTFOLIO);
+        let stamp = self
+            .reader
+            .modified(PORTFOLIO)
+            .map(|at| (at, self.reader.commits(PORTFOLIO)));
         let mut held = self
             .portfolio
             .lock()
