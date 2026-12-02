@@ -103,8 +103,8 @@ fn the_env_filter_keeps_only_the_named_families() {
     ]);
     let kept: Vec<String> = filter_env(&env).into_keys().collect();
     assert_eq!(kept.len(), 7);
-    assert_eq!(kept.contains(&"PATH".to_owned()), false);
-    assert_eq!(kept.contains(&"AWS_SECRET".to_owned()), false);
+    assert!(!kept.contains(&"PATH".to_owned()));
+    assert!(!kept.contains(&"AWS_SECRET".to_owned()));
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn the_verb_table_splits_served_from_local() {
         &[],
     ];
     for argv in local {
-        assert_eq!(is_served(&words(argv)), false, "{argv:?}");
+        assert!(!is_served(&words(argv)), "{argv:?}");
     }
 }
 
