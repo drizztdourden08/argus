@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use argus_accounts::catalog::{FsCatalog, FsTranscripts};
+use argus_accounts::catalog::{FsCatalog, FsTranscripts, ValidityCache};
 use argus_accounts::find_app_data;
 use argus_accounts::sidebar::LevelDbSidebar;
 use argus_accounts::sync::Route;
@@ -40,6 +40,8 @@ const TURN_POLL: Duration = Duration::from_millis(200);
 pub(crate) struct SyncState {
     backups: OnceLock<PathBuf>,
     active: AtomicBool,
+    /// Which transcripts are valid, kept between scans so an unchanged one is never read again.
+    transcripts: Arc<ValidityCache>,
 }
 
 /// Holds the right to run; released when dropped.
@@ -125,7 +127,9 @@ impl AccountsService {
         let app = find_app_data(config.app_data.as_deref())
             .ok_or_else(|| "the Claude Desktop data folder was not found".to_owned())?;
         let catalog = FsCatalog::for_app(&app);
-        let transcripts = FsTranscripts::scan(&self.user_claude().join("projects"))?;
+        let projects = self.user_claude().join("projects");
+        let transcripts =
+            FsTranscripts::scan_cached(&projects, Arc::clone(&self.sync.transcripts))?;
         let sidebar = LevelDbSidebar::new(&app);
         let running = || lock_running(&app);
         let env = Env {
