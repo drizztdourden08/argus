@@ -446,3 +446,43 @@ impl BoardView {
             .map(|(key, t)| t.id.some().map_or_else(|| key.clone(), str::to_owned))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use argus_board::agent_archive::split;
+    use serde_json::json;
+
+    use super::*;
+    use crate::item_wakes::last_change;
+
+    const NOW: i64 = 1_800_000_000_000;
+
+    fn whole() -> Value {
+        json!({
+            "items": { "I-1": { "id": "I-1", "updatedAt": "2020-01-01T00:00:00.000Z" } },
+            "agents": {
+                "A-1": { "id": "A-1", "thread": "ui", "status": "done", "item": "I-1",
+                         "finishedAt": "2026-06-01T10:00:00.000Z" }
+            }
+        })
+    }
+
+    fn view_after_split() -> BoardView {
+        let (held, archive) = split(whole(), NOW);
+        BoardView::from_shared_with(Arc::new(held), Arc::new(archive))
+    }
+
+    #[test]
+    fn an_archived_agent_still_counts_for_the_last_change_of_its_item() {
+        let (full, cut) = (BoardView::from_json(whole()), view_after_split());
+        assert_eq!(cut.agents.len(), 0);
+        let (a, b) = (&full.items["I-1"], &cut.items["I-1"]);
+        assert_eq!(last_change(&cut, b), last_change(&full, a));
+    }
+
+    #[test]
+    fn the_owner_of_an_archived_agent_is_found() {
+        assert_eq!(view_after_split().agent_thread("A-1"), "ui");
+        assert_eq!(view_after_split().agent_thread("A-9"), "");
+    }
+}
