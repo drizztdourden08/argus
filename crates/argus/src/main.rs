@@ -6,6 +6,7 @@
 //! other verbs of the Node `dashboard` bin arrive in later slices.
 #![deny(clippy::cognitive_complexity)]
 
+mod heap;
 mod lifecycle;
 mod migrate;
 mod node_form;
@@ -22,6 +23,9 @@ use argus::wake_stream::{self, Io};
 use clap::{Parser, Subcommand};
 use tokio_util::sync::CancellationToken;
 use tray::TrayAction;
+
+#[global_allocator]
+static ALLOC: heap::Counting = heap::Counting;
 
 #[derive(Parser)]
 #[command(

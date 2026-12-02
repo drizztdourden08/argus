@@ -1,6 +1,7 @@
 //! Process-wide work counters, read on `/api/health/counters`. Each is one relaxed atomic, so
 //! counting costs a single add and takes no lock. They only ever grow; read two snapshots and
-//! subtract to get a rate.
+//! subtract to get a rate. The snapshot also carries the live heap figures of `heap`; reading
+//! it restarts the heap peak.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -82,7 +83,16 @@ pub fn snapshot() -> Value {
     for (name, value) in NAMES.iter().zip(&VALUES) {
         out.insert((*name).to_owned(), json!(value.load(Ordering::Relaxed)));
     }
+    let (live, peak, allocs) = crate::heap::take();
+    out.insert("heapLiveMb".to_owned(), json!(megabytes(live)));
+    out.insert("heapPeakMb".to_owned(), json!(megabytes(peak)));
+    out.insert("heapAllocs".to_owned(), json!(allocs));
     Value::Object(out)
+}
+
+#[allow(clippy::cast_precision_loss)] // a figure for people, one decimal is plenty
+fn megabytes(bytes: u64) -> f64 {
+    (bytes as f64 / 1_048_576.0 * 10.0).round() / 10.0
 }
 
 #[cfg(test)]
