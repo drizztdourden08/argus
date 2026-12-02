@@ -84,20 +84,17 @@ pub struct Truth {
 
 impl Truth {
     /// Recovers every board (see `recover`), starts the flusher and installs the truth for the
-    /// coord home of `state`. Run it before the sync service starts.
-    pub(crate) fn start(state: &Arc<State>) -> Arc<Truth> {
+    /// coord home of `state`. Run it before the sync service starts. `events` hears of every
+    /// merge, the ones of recovery too.
+    pub(crate) fn start(state: &Arc<State>, events: Arc<dyn TruthEvents>) -> Arc<Truth> {
         let (hub, rx) = Hub::new(Arc::clone(state));
+        hub.set_events(events);
         recover::run(&hub);
         let worker = worker::Worker::spawn(Arc::clone(&hub), rx);
         let truth = Arc::new(Truth { hub, worker });
         install(state.coord_home(), Arc::clone(&truth) as Arc<dyn BoardTruth>);
         *state.truth.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&truth));
         truth
-    }
-
-    /// Where conflicts are reported to.
-    pub fn set_events(&self, events: Arc<dyn TruthEvents>) {
-        self.hub.set_events(events);
     }
 
     /// Flushes every dirty board, releases every lock and gives the boards back to the files.
