@@ -10,6 +10,8 @@ use argus_core::clock::now_iso;
 use argus_core::lockfile;
 
 use super::io::{migration_pending, read_board, save_board};
+use super::marker::{Owner, owner_of, pid_alive};
+use super::truth::{lookup, run_once};
 use super::{board_dir, empty_board};
 use crate::Board;
 use crate::error::BoardError;
@@ -47,15 +49,22 @@ fn age_of(path: &Path) -> io::Result<Duration> {
 }
 
 /// One attempt at the lock of a project folder: the lock, or `None` while someone else holds it.
-/// A lock older than 15 s belongs to a crashed call and is cleared first.
+/// A lock older than 15 s belongs to a crashed call and is cleared first. A lock marked by a
+/// server (see `marker`) is never cleared: it is `None` while that pid lives.
 ///
 /// # Errors
-/// The folder or the lock file cannot be created.
+/// The folder or the lock file cannot be created, or a server-marked lock outlived its server
+/// ([`BoardError::ServerUnsaved`]).
 pub fn try_lock(dir: &Path) -> Result<Option<BoardLock>, BoardError> {
     fs::create_dir_all(dir)?;
     let path = dir.join("board.lock");
     if let Some(lock) = take(&path)? {
         return Ok(Some(lock));
+    }
+    match owner_of(&path) {
+        Owner::Server(pid) if pid_alive(pid) => return Ok(None),
+        Owner::Server(_) => return Err(BoardError::ServerUnsaved(dir.display().to_string())),
+        Owner::Plain => {}
     }
     match age_of(&path) {
         Err(_) => take(&path),
@@ -93,7 +102,8 @@ fn mutate<T>(
 }
 
 /// Run a mutation under the lock, waiting for it by blocking (up to 5 s, 50 ms apart): the CLI
-/// flavour. `create` allows the first write (board init).
+/// flavour. `create` allows the first write (board init). With a truth installed for the
+/// home the truth runs it instead (no lock file).
 ///
 /// # Errors
 /// [`BoardError::Locked`] when the lock stays taken, [`BoardError::Missing`] without a board
@@ -104,6 +114,9 @@ pub fn with_board<T>(
     create: bool,
     f: impl FnOnce(&mut Board) -> Result<T, BoardError>,
 ) -> Result<T, BoardError> {
+    if let Some(truth) = lookup(home) {
+        return run_once(truth.as_ref(), key, create, f);
+    }
     let deadline = Instant::now() + LOCK_WAIT;
     let lock = loop {
         if let Some(lock) = try_lock(&board_dir(home, key))? {
@@ -149,6 +162,9 @@ pub async fn with_board_async<T>(
     opts: LockWait,
     f: impl FnOnce(&mut Board) -> Result<T, BoardError>,
 ) -> Result<T, BoardError> {
+    if let Some(truth) = lookup(home) {
+        return run_once(truth.as_ref(), key, opts.create, f);
+    }
     let deadline = Instant::now() + opts.wait;
     let mut pause = FIRST_PAUSE;
     loop {

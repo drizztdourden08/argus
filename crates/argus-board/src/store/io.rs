@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use argus_core::clock::file_stamp;
 use argus_core::counters::{self, Counter};
@@ -16,6 +16,7 @@ use serde_json::Value;
 use super::damage::read_board_text;
 use super::migrate_lead;
 use super::normalize::{normalize, stale_schema};
+use super::truth::lookup;
 use super::{board_dir, board_path};
 use crate::Board;
 use crate::error::{BoardError, refuse};
@@ -58,6 +59,24 @@ fn note_unmigrated(file: &Path, raw: String, board: &Board) {
 /// # Errors
 /// The file cannot be read or is not a JSON object.
 pub fn read_board(home: &Path, key: &str) -> Result<Option<Board>, BoardError> {
+    if let Some(truth) = lookup(home) {
+        return Ok(truth.read(key)?.map(|board| Board::clone(&board)));
+    }
+    read_board_file(home, key)
+}
+
+/// [`read_board`] without a copy when a truth is installed: the truth's own shared board.
+///
+/// # Errors
+/// As [`read_board`].
+pub fn read_board_shared(home: &Path, key: &str) -> Result<Option<Arc<Board>>, BoardError> {
+    if let Some(truth) = lookup(home) {
+        return truth.read(key);
+    }
+    Ok(read_board_file(home, key)?.map(Arc::new))
+}
+
+fn read_board_file(home: &Path, key: &str) -> Result<Option<Board>, BoardError> {
     let file = board_path(home, key);
     let Some(raw) = read_board_text(&file)? else {
         return Ok(None);

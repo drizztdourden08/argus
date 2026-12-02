@@ -19,4 +19,5 @@ mod portfolio_boards;
 mod prs;
 mod served;
 mod title_limit;
+mod truth_seam;
 mod typed;
