@@ -41,11 +41,7 @@ fn merge_members(
     let mut out = Map::new();
     let mut conflict = false;
     for key in keys(file, truth) {
-        let (value, clash) = pick(
-            base.and_then(|b| b.get(key)),
-            file.get(key),
-            truth.get(key),
-        );
+        let (value, clash) = pick(base.and_then(|b| b.get(key)), file.get(key), truth.get(key));
         conflict |= clash;
         if let Some(v) = value {
             out.insert(key.clone(), v);
