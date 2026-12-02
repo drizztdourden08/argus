@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use argus_board::Board;
+use argus_board::agent_archive::AgentArchive;
 use argus_board::deps::BoardSource;
 use argus_board::error::BoardError;
 use argus_board::roles;
@@ -40,6 +41,15 @@ impl BoardReader {
                 .flatten()
                 .map(Arc::new)
         })
+    }
+
+    /// The board of a key with the archive of its old ended agents, as one pair. A board read
+    /// from its file holds every agent and has an empty archive. A reader of ended agents reads
+    /// the board's agents and then the archive's.
+    #[must_use]
+    pub fn board_with_archive(&self, key: &str) -> Option<(Arc<Board>, Arc<AgentArchive>)> {
+        let kept = self.sync.as_ref().and_then(|s| s.kept(key));
+        kept.or_else(|| self.board(key).map(|board| (board, Arc::default())))
     }
 
     /// The board file of a key as it is on disk now, else the last good copy. For a board that
