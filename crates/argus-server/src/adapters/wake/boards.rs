@@ -8,6 +8,7 @@ use std::time::SystemTime;
 
 use argus_agents::AgentWatcher;
 use argus_board::Board;
+use argus_board::agent_archive::AgentArchive;
 use argus_core::ids::PORTFOLIO;
 use argus_wake::board::BoardView;
 use argus_wake::source::{AgentLive, BoardSource};
@@ -26,7 +27,13 @@ pub struct WakeBoards {
 /// not copied.
 #[must_use]
 pub fn view_of(board: &Arc<Board>) -> Arc<BoardView> {
-    Arc::new(BoardView::from_shared(Arc::clone(board)))
+    view_with(board, Arc::default())
+}
+
+/// [`view_of`] for a board that left its old ended agents in an archive.
+#[must_use]
+pub fn view_with(board: &Arc<Board>, archive: Arc<AgentArchive>) -> Arc<BoardView> {
+    Arc::new(BoardView::from_shared_with(Arc::clone(board), archive))
 }
 
 impl WakeBoards {
@@ -62,7 +69,7 @@ impl WakeBoards {
         self.kept
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.to_owned(), view_of(board));
+            .insert(key.to_owned(), view_with(board, self.reader.archive(key)));
     }
 }
 
@@ -102,7 +109,8 @@ impl BoardSource for WakeBoards {
             return Some(Arc::clone(view));
         }
         drop(kept);
-        let view = view_of(&self.reader.board(scope)?);
+        let (board, archive) = self.reader.board_with_archive(scope)?;
+        let view = view_with(&board, archive);
         self.kept
             .write()
             .unwrap_or_else(PoisonError::into_inner)

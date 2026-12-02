@@ -3,6 +3,7 @@
 use argus_core::lead::LEAD_ROLE;
 use std::sync::Arc;
 
+use argus_board::agent_archive::AgentArchive;
 use argus_board::ids::shown;
 use indexmap::IndexMap;
 use serde::de::Error as _;
@@ -357,6 +358,9 @@ pub struct BoardView {
     /// The board JSON these views were read from, for the blocked rule that `argus-board` shares.
     #[serde(skip)]
     raw: Arc<Value>,
+    /// The old ended agents the board no longer holds, for the few reads that look at them.
+    #[serde(skip)]
+    archive: Arc<AgentArchive>,
 }
 
 impl<'de> Deserialize<'de> for BoardView {
@@ -393,6 +397,31 @@ impl BoardView {
             }
             Err(_) => BoardView::default(),
         }
+    }
+
+    /// [`Self::from_shared`] with the archive of the board's old ended agents.
+    #[must_use]
+    pub fn from_shared_with(raw: Arc<Value>, archive: Arc<AgentArchive>) -> Self {
+        let mut view = Self::from_shared(raw);
+        view.archive = archive;
+        view
+    }
+
+    /// The latest stamp (epoch ms) of an archived agent that works on the item, 0 when none does.
+    #[must_use]
+    pub fn archived_stamp(&self, item: &str) -> i64 {
+        self.archive.last_for_item(item)
+    }
+
+    /// The thread that owns an agent, held or archived; empty when there is no such agent.
+    #[must_use]
+    pub fn agent_thread(&self, id: &str) -> String {
+        if let Some(agent) = self.agents.get(id) {
+            return agent.thread.as_str().to_owned();
+        }
+        let slim = self.archive.slim_of(id);
+        let thread = slim.as_ref().and_then(|a| a.get("thread")?.as_str());
+        thread.unwrap_or_default().to_owned()
     }
 
     /// The ids of the messages waiting for a thread.

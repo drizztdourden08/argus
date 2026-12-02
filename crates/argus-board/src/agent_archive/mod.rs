@@ -116,6 +116,13 @@ impl AgentArchive {
         })
     }
 
+    /// One archived agent as a slim record.
+    #[must_use]
+    pub fn slim_of(&self, id: &str) -> Option<Record> {
+        let entry = self.entries.get(*self.index.get(id)?)?;
+        serde_json::from_str(&entry.slim).ok()
+    }
+
     /// One archived agent, whole.
     #[must_use]
     pub fn whole(&self, id: &str) -> Option<Record> {

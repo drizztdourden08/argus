@@ -52,6 +52,13 @@ impl BoardReader {
         kept.or_else(|| self.board(key).map(|board| (board, Arc::default())))
     }
 
+    /// The archive of a key's old ended agents; empty for a board the sync service does not hold.
+    #[must_use]
+    pub fn archive(&self, key: &str) -> Arc<AgentArchive> {
+        let kept = self.sync.as_ref().and_then(|s| s.kept(key));
+        kept.map_or_else(Arc::default, |(_, archive)| archive)
+    }
+
     /// The board file of a key as it is on disk now, else the last good copy. For a board that
     /// another writer changed a moment ago and the sync service has not exported yet.
     #[must_use]

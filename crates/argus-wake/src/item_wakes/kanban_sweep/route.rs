@@ -12,8 +12,7 @@ fn assignee_target(board: &BoardView, item: &ItemView) -> Option<String> {
         OWNER => Some(OWNER.to_owned()),
         _ => match assignee.strip_prefix("agent:") {
             Some(agent) => {
-                let owner = board.agents.get(agent).map_or("", |a| a.thread.as_str());
-                target_for(board, owner)
+                target_for(board, &board.agent_thread(agent))
             }
             None => target_for(board, assignee),
         },
