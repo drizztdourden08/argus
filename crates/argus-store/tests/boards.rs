@@ -3,9 +3,7 @@
 // test-tag: standard
 
 use argus_store::rusqlite::Connection;
-use argus_store::{
-    MIGRATIONS, commit, diff_boards, join, load, mark_exported, read_state, split,
-};
+use argus_store::{MIGRATIONS, commit, diff_boards, join, load, mark_exported, read_state, split};
 use serde_json::{Value, json};
 
 fn conn() -> Connection {
@@ -58,7 +56,10 @@ fn removals_and_reorders_load_byte_identical() {
     let first = board();
     commit(&c, "alpha", None, &first).unwrap();
     let mut second = first.clone();
-    second["threads"].as_object_mut().unwrap().shift_remove("w1");
+    second["threads"]
+        .as_object_mut()
+        .unwrap()
+        .shift_remove("w1");
     second["items"] = json!({"I-1": {"title": "one", "status": "done"}, "I-3": {"title": "new"}, "I-2": {"title": "two", "status": "doing"}});
     second.as_object_mut().unwrap().shift_remove("tags");
     second["extra"] = json!({"k": [1, 2]});
@@ -78,11 +79,9 @@ fn a_heartbeat_touches_at_most_two_rows() {
     assert_eq!(diff.touched(), 2);
     commit(&c, "alpha", Some(&first), &beat).unwrap();
     let rewritten: i64 = c
-        .query_row(
-            "SELECT count(*) FROM board_docs WHERE seq = 2",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT count(*) FROM board_docs WHERE seq = 2", [], |r| {
+            r.get(0)
+        })
         .unwrap();
     assert_eq!(rewritten, 1);
     assert_eq!(text(&load(&c, "alpha").unwrap().unwrap()), text(&beat));

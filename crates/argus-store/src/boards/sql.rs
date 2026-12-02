@@ -12,7 +12,9 @@ fn load_fields(conn: &Connection, scope: &str) -> Result<Vec<FieldRow>, StoreErr
     let mut stmt = conn
         .prepare("SELECT field, ord, kind, json FROM board_fields WHERE scope = ?1 ORDER BY ord")?;
     let raw: Vec<(String, i64, String, String)> = stmt
-        .query_map([scope], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .query_map([scope], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
         .collect::<Result<_, _>>()?;
     raw.into_iter()
         .map(|(field, ord, kind, json)| {
@@ -58,7 +60,8 @@ pub fn load(conn: &Connection, scope: &str) -> Result<Option<Value>, StoreError>
 }
 
 fn write_diff(conn: &Connection, scope: &str, seq: i64, diff: &RowDiff) -> Result<(), StoreError> {
-    let mut drop_field = conn.prepare("DELETE FROM board_fields WHERE scope = ?1 AND field = ?2")?;
+    let mut drop_field =
+        conn.prepare("DELETE FROM board_fields WHERE scope = ?1 AND field = ?2")?;
     for field in &diff.fields_gone {
         drop_field.execute(params![scope, field])?;
     }

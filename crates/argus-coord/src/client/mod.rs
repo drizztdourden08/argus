@@ -6,6 +6,9 @@ pub mod config;
 pub mod health;
 pub mod http;
 pub mod launch;
+pub mod served;
+pub mod served_guard;
+pub mod served_protocol;
 pub mod sse;
 
 pub use autostart::dashboard_client;

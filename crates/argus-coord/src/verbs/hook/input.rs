@@ -32,6 +32,20 @@ pub fn folder(input: &Value, base: &Path) -> Option<PathBuf> {
     dir.exists().then_some(dir)
 }
 
+/// The folder of a sub-agent hook: as [`folder`], but a `cwd` that does not exist yet (the
+/// worktree of an isolated sub-agent, made after `SubagentStart` fires) falls back to its
+/// nearest existing ancestor, so the event is still bound to its session.
+pub fn folder_or_ancestor(input: &Value, base: &Path) -> Option<PathBuf> {
+    if let Some(dir) = folder(input, base) {
+        return Some(dir);
+    }
+    let wanted = resolve(base, Path::new(input["cwd"].as_str()?));
+    wanted
+        .ancestors()
+        .find(|a| a.exists())
+        .map(Path::to_path_buf)
+}
+
 /// `clip` of `hook.mjs`: a text trimmed and cut to `max` UTF-16 units; anything else is empty.
 pub fn clip(value: &Value, max: usize) -> String {
     value

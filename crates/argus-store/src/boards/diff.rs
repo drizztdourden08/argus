@@ -40,8 +40,11 @@ impl RowDiff {
 /// What changed between the rows of `before` and the rows of `after`.
 #[must_use]
 pub fn diff_rows(before: &Rows, after: &Rows) -> RowDiff {
-    let old_fields: HashMap<&str, &FieldRow> =
-        before.fields.iter().map(|f| (f.field.as_str(), f)).collect();
+    let old_fields: HashMap<&str, &FieldRow> = before
+        .fields
+        .iter()
+        .map(|f| (f.field.as_str(), f))
+        .collect();
     let new_fields: HashMap<&str, &FieldRow> =
         after.fields.iter().map(|f| (f.field.as_str(), f)).collect();
     let old_docs: HashMap<(&str, &str), &DocRow> = before

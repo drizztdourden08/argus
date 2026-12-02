@@ -20,6 +20,7 @@ pub mod boards;
 pub mod cache;
 mod check_guard;
 pub mod check_runs;
+pub mod coord_run;
 pub mod db;
 pub mod deps;
 pub mod feed;
@@ -101,4 +102,5 @@ pub fn register_all(router: &mut Router) {
     files::register(router);
     mcp::register(router);
     mux::register(router);
+    coord_run::register(router);
 }

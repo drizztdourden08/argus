@@ -15,7 +15,7 @@ mod worker;
 
 use std::cell::Cell;
 use std::path::Path;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, OnceLock, PoisonError};
 
 use argus_board::Board;
 use argus_board::error::BoardError;
@@ -35,19 +35,38 @@ pub fn inside_commit() -> bool {
     DEPTH.with(|d| d.get() > 0)
 }
 
-/// Marks the thread as inside a commit until dropped.
+static FLAG: OnceLock<fn(bool)> = OnceLock::new();
+
+/// Sets the function every commit calls with `true` when it starts on a thread and `false`
+/// when it ends (the coord client's deadlock guard). Set once, at boot.
+pub fn on_commit_flag(flag: fn(bool)) {
+    FLAG.get_or_init(|| flag);
+}
+
+fn flag(inside: bool) {
+    if let Some(f) = FLAG.get() {
+        f(inside);
+    }
+}
+
+/// Marks the thread as inside a commit until dropped, also on an error.
 pub(crate) struct InCommit;
 
 impl InCommit {
     pub(crate) fn enter() -> InCommit {
         DEPTH.with(|d| d.set(d.get() + 1));
+        flag(true);
         InCommit
     }
 }
 
 impl Drop for InCommit {
     fn drop(&mut self) {
-        DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+        let left = DEPTH.with(|d| {
+            d.set(d.get().saturating_sub(1));
+            d.get()
+        });
+        flag(left > 0);
     }
 }
 

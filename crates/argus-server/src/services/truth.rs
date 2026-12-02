@@ -46,6 +46,7 @@ pub(crate) fn start(svc: &Arc<Services>) {
     let Some(sync) = &svc.sync else {
         return;
     };
+    argus_sync::on_commit_flag(argus_coord::client::served_guard::set_in_truth_commit);
     svc.coord_ready.store(false, Ordering::SeqCst);
     let truth = sync.start_truth();
     truth.set_events(Arc::new(Conflicts {

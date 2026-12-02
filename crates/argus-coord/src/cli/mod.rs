@@ -17,5 +17,5 @@ pub use capture::Capture;
 pub use env::Env;
 pub use exit::{CoordError, NOT_PORTED, Outcome};
 pub use invocation::Invocation;
-pub use route::{Call, Entry, Handler, dispatch, module_of};
+pub use route::{Call, Entry, Handler, dispatch, is_hook, is_served, module_of};
 pub use usage::USAGE;
