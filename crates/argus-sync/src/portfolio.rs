@@ -191,7 +191,7 @@ impl State {
             return;
         }
         let me = Arc::clone(self);
-        tokio::spawn(async move {
+        self.spawn(async move {
             tokio::time::sleep(DEBOUNCE).await;
             me.portfolio_pending.store(false, Ordering::SeqCst);
             if !me.stopped() {

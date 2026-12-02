@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError, RwLock};
+use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
 
 use argus_board::Board;
 use argus_board::agent_archive::AgentArchive;
@@ -57,6 +57,8 @@ pub(crate) struct State {
     pub deltas: broadcast::Sender<Arc<BoardDelta>>,
     /// The truth service, while it owns the boards of the home.
     pub truth: RwLock<Option<Arc<Truth>>>,
+    /// The server's runtime, kept at start for the background tasks a plain thread starts.
+    pub runtime: OnceLock<tokio::runtime::Handle>,
 }
 
 const DELTA_CAPACITY: usize = 256;
@@ -78,6 +80,27 @@ impl State {
             export_locks: Mutex::new(HashMap::new()),
             deltas: broadcast::channel(DELTA_CAPACITY).0,
             truth: RwLock::new(None),
+            runtime: OnceLock::new(),
+        }
+    }
+
+    /// Keeps the runtime of the caller, so [`Self::spawn`] works from a plain thread too.
+    pub fn keep_runtime(&self) {
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            let _ = self.runtime.set(rt);
+        }
+    }
+
+    /// Runs `task` in the background on the server's runtime. A truth commit exports on the
+    /// thread that commits, which can be a plain thread (the truth's flusher, a relay job):
+    /// there `tokio::spawn` would panic halfway through the commit.
+    pub fn spawn(&self, task: impl std::future::Future<Output = ()> + Send + 'static) {
+        let rt = tokio::runtime::Handle::try_current()
+            .ok()
+            .or_else(|| self.runtime.get().cloned());
+        match rt {
+            Some(rt) => drop(rt.spawn(task)),
+            None => self.warn("background task dropped", "", &"no runtime"),
         }
     }
 

@@ -87,6 +87,7 @@ impl Truth {
     /// coord home of `state`. Run it before the sync service starts. `events` hears of every
     /// merge, the ones of recovery too.
     pub(crate) fn start(state: &Arc<State>, events: Arc<dyn TruthEvents>) -> Arc<Truth> {
+        state.keep_runtime();
         let (hub, rx) = Hub::new(Arc::clone(state));
         hub.set_events(events);
         recover::run(&hub);

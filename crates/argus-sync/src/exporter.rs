@@ -486,7 +486,7 @@ impl State {
     fn retry_later(self: &Arc<Self>, key: &str) {
         let me = Arc::clone(self);
         let key = key.to_owned();
-        tokio::spawn(async move {
+        self.spawn(async move {
             tokio::time::sleep(RETRY_LATER).await;
             if !me.stopped() {
                 me.export_key(&key);
@@ -498,7 +498,9 @@ impl State {
     pub fn export_key(self: &Arc<Self>, key: &str) {
         let me = Arc::clone(self);
         let key = key.to_owned();
-        tokio::spawn(async move { me.export_now(&key).await });
+        self.spawn(async move {
+            me.export_now(&key).await;
+        });
     }
 
     /// Exports a key on its queue; failures are logged.
