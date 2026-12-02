@@ -190,7 +190,10 @@ impl TestServer {
         req.header("Authorization", &format!("Bearer {}", self.token))
     }
 
-    /// Runs one pass of the wake engine: the windows that are due close, then the registry,
+    /// Runs one pass of the wake engine, after reading every board again (the full refresh a
+    /// lagged delta listener gets), so a save made just before is seen even when the listener
+    /// task has not applied its delta yet. A late delta then applies over the same board. The
+    /// windows that are due close, then the registry,
     /// the reminders and the prune that are due run.
     ///
     /// # Panics
@@ -201,9 +204,11 @@ impl TestServer {
             "tick_wakes needs TestOptions::wakes"
         );
         let wake = self.svc.wake.as_ref().expect("the wake service runs");
-        wake.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .tick();
+        let mut wake = wake
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        wake.on_missed();
+        wake.tick();
     }
 
     /// Moves the wake clock forward by `ms`, then runs one pass of the engine.
