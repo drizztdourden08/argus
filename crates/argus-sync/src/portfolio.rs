@@ -18,7 +18,6 @@ use serde_json::{Map, Value, json};
 
 use crate::exporter::Exported;
 use crate::failure::board_error;
-use crate::read::read_board_file;
 use crate::state::{State, clear_marks};
 
 const DEBOUNCE: Duration = Duration::from_millis(500);
@@ -162,9 +161,7 @@ impl State {
         if self.stopped() {
             return Ok(None);
         }
-        let read = read_board_file(self.coord_home(), PORTFOLIO)
-            .await
-            .map_err(board_error)?;
+        let read = self.read_current(PORTFOLIO).await.map_err(board_error)?;
         let mut p = read.unwrap_or_else(blank_portfolio);
         shape(&mut p);
         let p = self.reconcile_boards(p).await?;
@@ -183,6 +180,18 @@ impl State {
             .queue
             .run(PORTFOLIO, async move { me.refresh_portfolio().await })
             .await
+    }
+
+    /// A portfolio the truth just committed: exported with its cards (an export of the bare
+    /// board would drop every card doc), then the full refresh (reconcile, pending deliveries)
+    /// that the file watcher ran after every write of the portfolio before the truth.
+    pub(crate) fn export_committed_portfolio(
+        self: &Arc<Self>,
+        p: &Board,
+    ) -> Result<Exported, ApiError> {
+        let out = self.export_with_cards(p.clone())?;
+        self.schedule_portfolio();
+        Ok(out)
     }
 
     /// A portfolio refresh 500 ms from now, unless one is already coming.
