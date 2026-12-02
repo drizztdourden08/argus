@@ -36,6 +36,7 @@ mod board_icon;
 mod board_ids;
 mod cache;
 mod cache_worktree;
+mod coord_run;
 mod deps;
 mod doc_stream;
 mod early_refusal;
