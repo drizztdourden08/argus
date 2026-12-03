@@ -1,8 +1,9 @@
 //! What every hook works with: its input, its folder, the data folders and the environment.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use argus_board::store::{read_board, with_board};
+use argus_board::store::{read_board_shared, with_board};
 use argus_board::{Board, BoardError};
 use argus_core::Paths;
 use serde_json::Value;
@@ -58,13 +59,14 @@ impl<'a> Hook<'a> {
         find_project(self.env, &self.cwd, &Options::default(), self.session_id())
     }
 
-    /// The board of a project, read and normalized; `None` when it has none.
-    pub fn board(&self, project: &str) -> Result<Option<Board>, CoordError> {
-        Ok(read_board(&self.paths.coord_home, project)?)
+    /// The board of a project, read and normalized; `None` when it has none. With a truth
+    /// installed this is the truth's own shared board, never a copy.
+    pub fn board(&self, project: &str) -> Result<Option<Arc<Board>>, CoordError> {
+        Ok(read_board_shared(&self.paths.coord_home, project)?)
     }
 
     /// The project of the hook and its board; `None` when the project has no board.
-    pub fn project_board(&self) -> Result<Option<(String, Board)>, CoordError> {
+    pub fn project_board(&self) -> Result<Option<(String, Arc<Board>)>, CoordError> {
         let project = self.project()?;
         Ok(self.board(&project)?.map(|board| (project, board)))
     }
