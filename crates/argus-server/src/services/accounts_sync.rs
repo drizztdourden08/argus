@@ -422,10 +422,11 @@ pub(crate) fn merge(into: &mut Value, from: serde_json::Map<String, Value>) {
     }
 }
 
-/// What the drift is after a run: a dry run's counts, nothing after a verified apply.
+/// What the drift is after a run: a dry run's counts on the home scopes (the same count as the
+/// compare and the drift scan), nothing after a verified apply.
 fn settled(mode: Mode, summary: &Summary) -> Drift {
     if mode == Mode::DryRun || !summary.verified {
-        return summary.drift;
+        return summary.home_drift;
     }
     Drift {
         scanned_at: now_ms(),
@@ -498,6 +499,32 @@ mod tests {
         let busy = state.take_waiting(Duration::from_millis(300)).err();
         assert_eq!(busy.as_deref(), Some(SYNC_BUSY));
         assert!(started.elapsed() >= Duration::from_millis(300));
+    }
+
+    #[test]
+    fn a_dry_run_keeps_the_home_drift_and_a_verified_apply_clears_it() {
+        let summary = |mode, verified| Summary {
+            mode,
+            drift: Drift {
+                total: 95,
+                ..Drift::default()
+            },
+            home_drift: Drift {
+                total: 4,
+                ..Drift::default()
+            },
+            copied: 0,
+            conflicts: 0,
+            missing_transcripts: 0,
+            verified,
+            backup_dir: None,
+        };
+        assert_eq!(
+            settled(Mode::DryRun, &summary(Mode::DryRun, false)).total,
+            4
+        );
+        assert_eq!(settled(Mode::Apply, &summary(Mode::Apply, false)).total, 4);
+        assert_eq!(settled(Mode::Apply, &summary(Mode::Apply, true)).total, 0);
     }
 
     #[test]

@@ -108,7 +108,6 @@ impl Live {
                 ask_at: e.ask_at,
                 has_leads: !e.leads.is_empty(),
                 ask_estimates: e.should_ask_estimates.into_iter().map(lead_key).collect(),
-                new_leads: e.new_leads.into_iter().map(lead_key).collect(),
             });
         let cycle = self.accounts.handovers().and_then(|h| h.desk().cycle());
         let active_view = active
@@ -205,20 +204,6 @@ impl World for Live {
         self.desk_call(move |me| {
             me.desk_of()?
                 .re_ask_estimate((&lead.board, &lead.thread), &me.accounts)
-        })
-        .await
-    }
-
-    async fn add_lead(&self, lead: &LeadKey) -> Result<(), String> {
-        let lead = lead.clone();
-        self.desk_call(move |me| {
-            let desk = me.desk_of()?;
-            let working = desk.desk().working_leads();
-            let found = working
-                .iter()
-                .find(|l| l.board == lead.board && l.thread == lead.thread)
-                .ok_or(DeskError::NoCycle)?;
-            desk.add_lead(found, &me.accounts)
         })
         .await
     }

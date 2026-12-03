@@ -95,7 +95,7 @@ fn run_inner(run: &mut Run, route: &Route, mode: Mode) -> Result<Summary, String
     let scanned = scan(env)?;
     run.phase(Phase::Plan);
     let planned = plan_onto(env, scanned, route)?;
-    let summary = opening_summary(mode, &planned);
+    let summary = opening_summary(mode, &planned, env.accounts);
     apply_planned(run, &planned, summary, "copy", &|env| {
         scan_and_plan_onto(env, route)
     })

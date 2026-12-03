@@ -69,8 +69,6 @@ pub(crate) trait World: Send + Sync {
     async fn cut_off_rest(&self, use_now: Option<f64>) -> Result<(), String>;
     /// Asks a lead for a fresh estimate.
     async fn re_ask(&self, lead: &LeadKey) -> Result<(), String>;
-    /// Adds a lead that started working after the cycle did.
-    async fn add_lead(&self, lead: &LeadKey) -> Result<(), String>;
     /// Calls the handover cycle off.
     async fn cancel_cycle(&self);
     /// Closes the ready cycle a switch is made from, in the store, so a restart never reuses it.
@@ -247,12 +245,6 @@ impl RulesDesk {
         }
     }
 
-    async fn add_leads(&self, leads: &[LeadKey]) {
-        for lead in leads {
-            self.note("lead not added", self.world.add_lead(lead).await);
-        }
-    }
-
     /// Does one decision other than a switch; false when the rest of the decisions must wait.
     async fn carry_out(
         &self,
@@ -266,7 +258,6 @@ impl RulesDesk {
                 state.hold_offs.retain(|h| h.account != account);
             }
             Decision::StartEstimates(leads) => self.ask_leads(&leads).await,
-            Decision::AddLeads(leads) => self.add_leads(&leads).await,
             Decision::StartCycle { .. } | Decision::AskAll | Decision::CutOffRest => {
                 return self.carry_out_cycle((active, use_now), decision).await;
             }

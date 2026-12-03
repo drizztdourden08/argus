@@ -77,8 +77,11 @@ pub struct Progress {
 pub struct Summary {
     /// The mode of the run.
     pub mode: Mode,
-    /// The changes found, by kind.
+    /// The changes found, by kind: what the run writes, on every scope.
     pub drift: Drift,
+    /// The changes found on the home scopes of the accounts only, the count the cards, the
+    /// compare and the review show ([`super::drift_at_home`]).
+    pub home_drift: Drift,
     /// How many of the chat changes copy a chat to an account that lacks it; the rest bring a
     /// copy up to date.
     pub copied: usize,
@@ -508,7 +511,7 @@ fn run_inner(run: &mut Run, mode: Mode) -> Result<Summary, String> {
     let scanned = scan(env)?;
     run.phase(Phase::Plan);
     let planned = plan(env, scanned)?;
-    let summary = opening_summary(mode, &planned);
+    let summary = opening_summary(mode, &planned, env.accounts);
     apply_planned(run, &planned, summary, "sync", &scan_and_plan)
 }
 

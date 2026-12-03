@@ -104,8 +104,6 @@ pub struct Estimates {
     pub has_leads: bool,
     /// The leads to ask for an estimate now.
     pub ask_estimates: Vec<LeadKey>,
-    /// Working leads the open cycle does not have yet.
-    pub new_leads: Vec<LeadKey>,
 }
 
 /// A countdown that runs.
@@ -211,8 +209,6 @@ impl StandDownReason {
 pub enum Decision {
     /// Ask these leads again for an estimate.
     StartEstimates(Vec<LeadKey>),
-    /// Bring these leads into the open cycle.
-    AddLeads(Vec<LeadKey>),
     /// Open a handover cycle for the active account.
     StartCycle {
         /// Fixed or auto.
@@ -432,7 +428,6 @@ mod tests {
             ask_at,
             has_leads: true,
             ask_estimates: Vec::new(),
-            new_leads: Vec::new(),
         }
     }
 
@@ -636,7 +631,6 @@ mod tests {
                     s.cycle = cycle;
                     let mut e = estimates(91.0);
                     e.ask_estimates = vec![lead("lead")];
-                    e.new_leads = vec![lead("late")];
                     s.estimates = Some(e);
                     assert_eq!(run(&s).len(), 0, "{percent}% under a 98% switch point");
                 }

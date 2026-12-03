@@ -35,7 +35,7 @@ fn run_inner(run: &mut Run, request: &Request) -> Result<Summary, String> {
     let scanned = scan(env)?;
     run.phase(Phase::Plan);
     let planned = plan_review(env, scanned, request, &mut fresh_folder_id)?;
-    let mut summary = opening_summary(Mode::Apply, &planned);
+    let mut summary = opening_summary(Mode::Apply, &planned, env.accounts);
     if (env.running)() {
         return Err("Claude Desktop is running; close it and apply again".to_owned());
     }

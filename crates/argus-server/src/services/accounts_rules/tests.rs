@@ -97,10 +97,6 @@ impl World for Fake {
         self.log(format!("re_ask {}", lead.thread));
         Ok(())
     }
-    async fn add_lead(&self, lead: &LeadKey) -> Result<(), String> {
-        self.log(format!("add {}", lead.thread));
-        Ok(())
-    }
     async fn cancel_cycle(&self) {
         self.log("cancel_cycle");
     }

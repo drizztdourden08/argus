@@ -55,9 +55,6 @@ pub struct EstimateState {
     /// The leads to send a handover-estimate wake now: not before the account is near its
     /// switch point, never more often than every 20 minutes per lead.
     pub should_ask_estimates: Vec<LeadRef>,
-    /// Leads working now that the open cycle does not have yet; the rules add them with
-    /// `Handovers::add_lead`.
-    pub new_leads: Vec<LeadRef>,
 }
 
 fn lead_ref(board: &str, thread: &str) -> LeadRef {
@@ -92,20 +89,13 @@ fn working_input(accounts: &AccountsService, lead: &Lead) -> LeadInput {
 }
 
 /// The inputs of the estimator: the pending handovers of the open cycle of `account`, else the
-/// leads working now. The second value lists the working leads the open cycle lacks.
-fn inputs(
-    accounts: &AccountsService,
-    cycle: Option<&Cycle>,
-    working: &[Lead],
-) -> (Vec<LeadInput>, Vec<LeadRef>) {
+/// leads working now.
+fn inputs(accounts: &AccountsService, cycle: Option<&Cycle>, working: &[Lead]) -> Vec<LeadInput> {
     let Some(cycle) = cycle else {
-        return (
-            working.iter().map(|l| working_input(accounts, l)).collect(),
-            Vec::new(),
-        );
+        return working.iter().map(|l| working_input(accounts, l)).collect();
     };
     let desk = accounts.handovers();
-    let listed = cycle
+    cycle
         .leads
         .iter()
         .filter(|h| h.state.is_pending())
@@ -116,13 +106,7 @@ fn inputs(
                 .unwrap_or_default();
             LeadInput::of_handover(h, loads)
         })
-        .collect();
-    let new = working
-        .iter()
-        .filter(|l| cycle.handover_of(&l.board, &l.thread).is_none())
-        .map(|l| lead_ref(&l.board, &l.thread))
-        .collect();
-    (listed, new)
+        .collect()
 }
 
 fn reading_of(accounts: &AccountsService, key: &str) -> Option<(f64, Option<f64>)> {
@@ -148,7 +132,7 @@ pub fn estimate_state(accounts: &AccountsService, account_key: &str) -> Option<E
         .cycle()
         .filter(|c| c.account == account_key && c.phase.is_open());
     let working = desk.desk().working_leads();
-    let (inputs, new_leads) = inputs(accounts, cycle.as_ref(), &working);
+    let inputs = inputs(accounts, cycle.as_ref(), &working);
     let now = now_ms();
     let counted: Vec<LeadEstimate> = inputs
         .iter()
@@ -172,7 +156,6 @@ pub fn estimate_state(accounts: &AccountsService, account_key: &str) -> Option<E
         k: config.k,
         leads: counted.into_iter().map(state_of).collect(),
         should_ask_estimates,
-        new_leads,
     })
 }
 

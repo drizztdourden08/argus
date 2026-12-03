@@ -2,9 +2,10 @@
 //! plan, and the apply half of a copy or merge (refuse while Claude runs, back up, write, check
 //! that a new plan is empty).
 
-use super::drift::drift_of;
+use super::drift::{drift_at_home, drift_of};
 use super::job::{Env, Mode, Phase, Planned, Progress, Run, Summary, write_planned};
 use super::steps::StepSink;
+use crate::types::Account;
 
 /// Runs `body` as one run: reports the start, then phase `done` or, on an error, `failed`.
 pub(super) fn drive(
@@ -26,10 +27,11 @@ pub(super) fn drive(
 }
 
 /// The summary of a plan before anything is written.
-pub(super) fn opening_summary(mode: Mode, planned: &Planned) -> Summary {
+pub(super) fn opening_summary(mode: Mode, planned: &Planned, accounts: &[Account]) -> Summary {
     Summary {
         mode,
         drift: drift_of(planned),
+        home_drift: drift_at_home(planned, accounts),
         copied: planned.copied(),
         conflicts: planned.catalog.conflicts.len(),
         missing_transcripts: planned.catalog.missing_transcripts.len(),
