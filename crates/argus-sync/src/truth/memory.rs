@@ -33,6 +33,10 @@ impl Memory {
         self.map().insert(key.to_owned(), (board, Instant::now()));
     }
 
+    pub(super) fn remove(&self, key: &str) {
+        self.map().remove(key);
+    }
+
     /// Drops the boards idle for ten minutes that `busy` does not name.
     pub(super) fn evict_idle(&self, busy: impl Fn(&str) -> bool) {
         self.map()

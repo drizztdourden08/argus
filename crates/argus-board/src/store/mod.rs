@@ -25,6 +25,7 @@ pub use docs::{LogLine, append_log, create_doc, next_id, remove_doc, stamp, touc
 pub use io::{read_board, read_board_file, read_board_shared, save_board, save_board_with};
 pub use lane::{set_lane, stamp_lane};
 pub use lock::{BoardLock, LockWait, try_lock, with_board, with_board_async};
+pub use marker::stale_server_mark;
 pub use normalize::normalize;
 pub use rank::{rank_between, rank_end};
 

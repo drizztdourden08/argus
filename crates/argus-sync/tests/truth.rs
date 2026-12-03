@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use argus_board::error::BoardError;
 use argus_board::store::truth::BoardTruth;
 use argus_board::store::{
     LockWait, read_board, read_board_file, save_board, try_lock, with_board, with_board_async,
@@ -313,4 +314,50 @@ async fn with_board_async_returns_only_after_the_file_is_written() {
         json!("on disk when I return")
     );
     h.sync.stop_truth();
+}
+
+#[test]
+fn a_commit_reads_its_own_board_and_a_nested_commit_on_it_is_locked_at_once() {
+    let h = Harness::new();
+    let truth = h.start();
+    let home = h.home().to_path_buf();
+    let started = Instant::now();
+    with_board(&home, "beta", false, |b| {
+        let own = read_board(&home, "beta")?.expect("its own board");
+        assert_eq!(own["project"], b["project"]);
+        let nested = with_board(&home, "beta", false, |_| Ok(()));
+        assert!(matches!(nested, Err(BoardError::Locked(_))));
+        b["items"]["I-1"]["title"] = json!("after the nested call");
+        Ok(())
+    })
+    .expect("outer commit");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    wait_flushed(&truth, "beta");
+    assert_eq!(
+        h.file("beta")["items"]["I-1"]["title"],
+        json!("after the nested call")
+    );
+    h.sync.stop_truth();
+}
+
+#[test]
+fn a_folder_deleted_under_a_running_truth_stays_deleted() {
+    let h = Harness::new();
+    let truth = h.start();
+    with_board(h.home(), "beta", false, |b| {
+        b["items"]["I-1"]["title"] = json!("before the delete");
+        Ok(())
+    })
+    .expect("commit");
+    wait_flushed(&truth, "beta");
+    std::fs::remove_dir_all(h.home().join("beta")).expect("delete the folder");
+    let heartbeat = with_board(h.home(), "beta", false, |b| {
+        bump(b, "N");
+        Ok(())
+    });
+    assert!(matches!(heartbeat, Err(BoardError::Missing(_))));
+    assert!(!h.home().join("beta").exists());
+    assert_eq!(read_board(h.home(), "beta").expect("read"), None);
+    h.sync.stop_truth();
+    assert!(!h.home().join("beta").exists());
 }

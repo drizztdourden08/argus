@@ -86,6 +86,21 @@ pub fn lookup(home: &Path) -> Option<Arc<dyn BoardTruth>> {
     map.get(&canonical(home)).cloned()
 }
 
+/// Run `f`, a truth call that may block (its gate, a board lock, SQLite, a file), so it does not
+/// stall an async worker: through `block_in_place` on a multi-thread tokio runtime, inline
+/// anywhere else (a plain thread, a blocking-pool thread, a current-thread runtime, where
+/// `block_in_place` would panic).
+#[must_use]
+pub fn off_worker<T>(f: impl FnOnce() -> T) -> T {
+    let multi = tokio::runtime::Handle::try_current()
+        .is_ok_and(|rt| rt.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+    if multi {
+        tokio::task::block_in_place(f)
+    } else {
+        f()
+    }
+}
+
 /// Run a one-shot closure through a truth's `FnMut` door and give back its result.
 pub(super) fn run_once<T>(
     truth: &dyn BoardTruth,
@@ -95,12 +110,14 @@ pub(super) fn run_once<T>(
 ) -> Result<T, BoardError> {
     let mut f = Some(f);
     let mut out = None;
-    truth.mutate(key, create, &mut |board| {
-        let Some(f) = f.take() else {
-            return Ok(());
-        };
-        out = Some(f(board)?);
-        Ok(())
+    off_worker(|| {
+        truth.mutate(key, create, &mut |board| {
+            let Some(f) = f.take() else {
+                return Ok(());
+            };
+            out = Some(f(board)?);
+            Ok(())
+        })
     })?;
     out.ok_or_else(|| BoardError::Missing(key.to_owned()))
 }

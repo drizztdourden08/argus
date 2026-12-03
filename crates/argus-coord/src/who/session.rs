@@ -71,7 +71,7 @@ fn holds(thread: &Value, sid: &str) -> bool {
 #[must_use]
 pub fn project_of_session(coord_home: &Path, sid: &str) -> Option<String> {
     if let Some(truth) = truth::lookup(coord_home) {
-        return project_in_truth(truth.as_ref(), sid);
+        return truth::off_worker(|| project_in_truth(truth.as_ref(), sid));
     }
     let dirs = fs::read_dir(coord_home).ok()?;
     let needle = needle(sid);

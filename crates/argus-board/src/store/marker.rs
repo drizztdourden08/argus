@@ -42,3 +42,18 @@ pub(super) fn pid_alive(pid: u32) -> bool {
     system.refresh_processes(ProcessesToUpdate::Some(&[target]), true);
     system.process(target).is_some()
 }
+
+/// Whether a lock that says `text` was left by a server that is gone, so a server starting with
+/// the mark `ours` may clear it: a mark of another pid that is dead, or of our own pid with
+/// another boot stamp (an earlier server whose pid we reuse). Our own mark, a live server's
+/// and a plain lock are kept.
+#[must_use]
+pub fn stale_server_mark(text: &str, ours: &str) -> bool {
+    if text.trim() == ours.trim() {
+        return false;
+    }
+    match parse(text) {
+        Owner::Plain => false,
+        Owner::Server(pid) => pid == std::process::id() || !pid_alive(pid),
+    }
+}

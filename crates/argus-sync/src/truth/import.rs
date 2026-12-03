@@ -26,7 +26,7 @@ pub(super) fn refresh(
     let Some(stamp) = stat(hub.home(), key) else {
         return Ok(current);
     };
-    if gate.exported == Some(stamp) {
+    if gate.is_ours(hub.home(), key, stamp) {
         return Ok(current);
     }
     let Some(file) = read_board_file(hub.home(), key)? else {
@@ -54,13 +54,20 @@ fn take(
     } else {
         let before = hub.current(key)?;
         let board = persist(hub, key, entry, before.as_deref(), file)?;
-        hub.mark_exported(key, stamp, &board)?;
-        entry
-            .flushed
-            .store(entry.committed.load(Ordering::SeqCst), Ordering::SeqCst);
+        if let Err(e) = hub.mark_exported(key, stamp, &board) {
+            // The rows hold the file but not its stamp: the flusher writes it out again and
+            // records it, then frees the lock.
+            hub.warn("board import mark failed", key, &e);
+            hub.mark_dirty(key);
+        } else {
+            entry
+                .flushed
+                .store(entry.committed.load(Ordering::SeqCst), Ordering::SeqCst);
+        }
         gate.base = Some(Arc::clone(&board));
         board
     };
     gate.exported = Some(stamp);
+    gate.written = None;
     Ok(Some(board))
 }

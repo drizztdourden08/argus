@@ -21,6 +21,20 @@ impl State {
         }
     }
 
+    /// Before a resync, the truth takes in a file written behind it (a hand edit), so the
+    /// resync exports what the file says. Nothing without a truth; a failure is logged and the
+    /// resync goes on with the truth's copy.
+    pub(crate) async fn import_for_resync(&self, key: &str) {
+        let Some(truth) = self.truth() else {
+            return;
+        };
+        let owned = key.to_owned();
+        let done = tokio::task::spawn_blocking(move || truth.import_file(&owned)).await;
+        if let Ok(Err(e)) = done {
+            self.warn("board import failed", key, &e);
+        }
+    }
+
     /// The board of `key` as it is now; `None` when there is none.
     pub(crate) async fn read_current(&self, key: &str) -> Result<Option<Board>, BoardError> {
         match self.truth_copy(key).await {

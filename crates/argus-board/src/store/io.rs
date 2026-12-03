@@ -16,7 +16,7 @@ use serde_json::Value;
 use super::damage::read_board_text;
 use super::migrate_lead;
 use super::normalize::{normalize, stale_schema};
-use super::truth::lookup;
+use super::truth::{lookup, off_worker};
 use super::{board_dir, board_path};
 use crate::Board;
 use crate::error::{BoardError, refuse};
@@ -60,7 +60,7 @@ fn note_unmigrated(file: &Path, raw: String, board: &Board) {
 /// The file cannot be read or is not a JSON object.
 pub fn read_board(home: &Path, key: &str) -> Result<Option<Board>, BoardError> {
     if let Some(truth) = lookup(home) {
-        return Ok(truth.read(key)?.map(|board| Board::clone(&board)));
+        return Ok(off_worker(|| truth.read(key))?.map(|board| Board::clone(&board)));
     }
     read_board_file(home, key)
 }
@@ -71,7 +71,7 @@ pub fn read_board(home: &Path, key: &str) -> Result<Option<Board>, BoardError> {
 /// As [`read_board`].
 pub fn read_board_shared(home: &Path, key: &str) -> Result<Option<Arc<Board>>, BoardError> {
     if let Some(truth) = lookup(home) {
-        return truth.read(key);
+        return off_worker(|| truth.read(key));
     }
     Ok(read_board_file(home, key)?.map(Arc::new))
 }

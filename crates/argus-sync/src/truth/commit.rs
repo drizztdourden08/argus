@@ -3,7 +3,7 @@
 //! board to the flusher.
 
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use argus_board::Board;
 use argus_board::error::BoardError;
@@ -16,7 +16,8 @@ use argus_core::counters::{self, Counter};
 use super::InCommit;
 use super::gate::{Entry, Gate, stat};
 use super::hub::Hub;
-use super::import;
+use super::flush::flush_locked;
+use super::{import, recover};
 
 /// Writes `after` as the next commit of a board and makes it the hot copy.
 pub(super) fn persist(
@@ -37,13 +38,21 @@ pub(super) fn persist(
 /// Runs `f` on the board of `key` as one commit.
 pub(super) fn run(hub: &Hub, key: &str, create: bool, f: Mutation<'_>) -> Result<(), BoardError> {
     let entry = hub.entry(key)?;
-    let mut gate = entry.gate.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut gate = entry.enter(key)?;
     let _inside = InCommit::enter();
-    if !create && hub.current(key)?.is_none() && stat(hub.home(), key).is_none() {
+    let gone = recover::vanished(hub, key, &entry, &mut gate)?;
+    if !create && (gone || (hub.current(key)?.is_none() && stat(hub.home(), key).is_none())) {
         return Err(BoardError::Missing(key.to_owned()));
     }
     gate.hold(hub.home(), key, &hub.marker)?;
     let out = apply(hub, key, create, f, &entry, &mut gate);
+    if hub.stopping()
+        && let Err(e) = flush_locked(hub, key, &entry, &mut gate)
+    {
+        // The flusher may be gone already: a commit made while the truth stops writes its file
+        // before it returns. The rows keep it if that fails; the next start flushes it.
+        hub.warn("board flush failed", key, &e);
+    }
     if entry.is_clean() {
         gate.lock = None;
     }

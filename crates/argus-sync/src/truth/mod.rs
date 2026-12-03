@@ -16,6 +16,7 @@ mod worker;
 use std::cell::Cell;
 use std::path::Path;
 use std::sync::{Arc, OnceLock, PoisonError};
+use std::time::Duration;
 
 use argus_board::Board;
 use argus_board::error::BoardError;
@@ -23,6 +24,9 @@ use argus_board::store::truth::{BoardTruth, Mutation, install, uninstall};
 
 use crate::state::State;
 use hub::Hub;
+
+const IMPORT_RETRIES: u32 = 5;
+const IMPORT_RETRY: Duration = Duration::from_secs(2);
 
 thread_local! {
     static DEPTH: Cell<u32> = const { Cell::new(0) };
@@ -102,19 +106,45 @@ impl Truth {
     }
 
     /// Flushes every dirty board, releases every lock and gives the boards back to the files.
+    /// A commit from a caller that found the truth before the uninstall still lands: once
+    /// stopping is set it flushes itself, and the truth stays installed until the locks are free.
     pub(crate) fn stop(&self) {
         let state = &self.hub.state;
-        uninstall(state.coord_home());
+        self.hub.stop_now();
         self.worker.stop();
         self.hub.flush_all();
         self.hub.release_all();
+        uninstall(state.coord_home());
         *state.truth.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     /// The watcher saw `board.json` of `key` change: nothing when it is our own flush, else an
-    /// import under the lock.
-    pub(crate) fn file_changed(&self, key: &str) {
-        self.hub.file_changed(key);
+    /// import under the lock. A failed import (the lock stayed taken, a hand edit that does not
+    /// parse yet) is tried again 2 s later, a few times.
+    pub(crate) fn file_changed(self: &Arc<Self>, key: &str) {
+        self.take_in(key, IMPORT_RETRIES);
+    }
+
+    /// Takes in the file of `key` now if it is not our own last write (a resync after a hand
+    /// edit). Blocking.
+    pub(crate) fn import_file(&self, key: &str) -> Result<(), BoardError> {
+        self.hub.file_changed(key)
+    }
+
+    fn take_in(self: &Arc<Self>, key: &str, left: u32) {
+        let Err(e) = self.hub.file_changed(key) else {
+            return;
+        };
+        self.hub.warn("board import failed", key, &e);
+        if left == 0 || self.hub.stopping() {
+            return;
+        }
+        let me = Arc::clone(self);
+        let key = key.to_owned();
+        self.hub.state.spawn(async move {
+            tokio::time::sleep(IMPORT_RETRY).await;
+            drop(tokio::task::spawn_blocking(move || me.take_in(&key, left - 1)));
+        });
     }
 }
 

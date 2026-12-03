@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
@@ -18,7 +18,7 @@ use sha1::{Digest, Sha1};
 use super::TruthEvents;
 use super::gate::{Entry, Gate, Stamp, stat};
 use super::memory::Memory;
-use super::{flush, import};
+use super::{flush, import, recover};
 use crate::state::State;
 
 /// What the flusher is told.
@@ -35,6 +35,8 @@ pub(super) struct Hub {
     pub memory: Memory,
     pub marker: String,
     entries: Mutex<HashMap<String, Arc<Entry>>>,
+    /// Set when the truth stops: a commit from then on flushes before it returns.
+    stopping: AtomicBool,
     events: RwLock<Option<Arc<dyn TruthEvents>>>,
     tx: Sender<Msg>,
 }
@@ -70,6 +72,7 @@ impl Hub {
             memory: Memory::default(),
             marker,
             entries: Mutex::new(HashMap::new()),
+            stopping: AtomicBool::new(false),
             events: RwLock::new(None),
             tx,
         };
@@ -78,6 +81,14 @@ impl Hub {
 
     pub(super) fn home(&self) -> &Path {
         self.state.coord_home()
+    }
+
+    pub(super) fn stop_now(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+    }
+
+    pub(super) fn stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
     }
 
     pub(super) fn sender(&self) -> Sender<Msg> {
@@ -148,25 +159,45 @@ impl Hub {
         }))
     }
 
-    /// A shared read: the board, imported from its file when the truth has none yet.
+    /// A shared read: the board, after taking in a file that moved since our last write or
+    /// import (a hand edit, a Node or CLI write the watcher has not brought in yet). A hot board
+    /// whose gate is busy is returned as it is: the commit or flush in hand takes the file in.
+    /// Inside a commit of the same board (its closure reading its own board) the gate is not
+    /// taken again.
     pub(super) fn read(&self, key: &str) -> Result<Option<Arc<Board>>, BoardError> {
-        if let Some(board) = self.memory.get(key) {
-            return Ok(Some(board));
-        }
         let entry = self.entry(key)?;
-        let mut gate = entry.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(board) = self.current(key)? {
-            return Ok(Some(board));
+        if entry.held_here() {
+            return self.current(key);
         }
-        if stat(self.home(), key).is_none() {
+        let hot = self.memory.get(key);
+        let held = match &hot {
+            Some(_) => entry.try_enter(),
+            None => Some(entry.enter(key)?),
+        };
+        let Some(mut gate) = held else {
+            return Ok(hot);
+        };
+        if recover::vanished(self, key, &entry, &mut gate)? {
             return Ok(None);
         }
-        gate.hold(self.home(), key, &self.marker)?;
-        let board = import::refresh(self, key, &entry, &mut gate);
+        let known = match hot {
+            Some(board) => Some(board),
+            None => self.current(key)?,
+        };
+        let stamp = stat(self.home(), key);
+        if stamp.is_none() || stamp == gate.exported {
+            return Ok(known);
+        }
+        let taken = gate
+            .hold(self.home(), key, &self.marker)
+            .and_then(|()| import::refresh(self, key, &entry, &mut gate));
         if entry.is_clean() {
             gate.lock = None;
         }
-        board
+        match (taken, known) {
+            (Err(_), Some(board)) => Ok(Some(board)),
+            (taken, _) => taken,
+        }
     }
 
     /// One transaction: the rows that changed, and the new sequence number.
@@ -213,6 +244,11 @@ impl Hub {
         }
     }
 
+    /// Drops the hot copy of a board.
+    pub(super) fn drop_hot(&self, key: &str) {
+        self.memory.remove(key);
+    }
+
     pub(super) fn mark_dirty(&self, key: &str) {
         drop(self.tx.send(Msg::Dirty(key.to_owned())));
     }
@@ -241,30 +277,30 @@ impl Hub {
             .filter(|k| board_path(self.home(), k).exists())
             .collect();
         for (key, entry) in self.all() {
-            if entry.committed.load(Ordering::SeqCst) > 0 && !keys.contains(&key) {
+            if !entry.is_clean() && !keys.contains(&key) {
                 keys.push(key);
             }
         }
         keys
     }
 
-    /// The file of a board changed: ours when its stamp is the last flush, else imported.
-    pub(super) fn file_changed(&self, key: &str) {
-        let Ok(entry) = self.entry(key) else { return };
-        let mut gate = entry.gate.lock().unwrap_or_else(PoisonError::into_inner);
-        let stamp = stat(self.home(), key);
-        if stamp.is_none() || stamp == gate.exported {
-            return;
+    /// The file of a board changed: nothing when it is our last flush, else imported.
+    pub(super) fn file_changed(&self, key: &str) -> Result<(), BoardError> {
+        let entry = self.entry(key)?;
+        let mut gate = entry.enter(key)?;
+        let Some(stamp) = stat(self.home(), key) else {
+            return Ok(());
+        };
+        if gate.is_ours(self.home(), key, stamp) {
+            return Ok(());
         }
         let imported = gate
             .hold(self.home(), key, &self.marker)
             .and_then(|()| import::refresh(self, key, &entry, &mut gate));
-        if let Err(e) = imported {
-            self.warn("board import failed", key, &e);
-        }
         if entry.is_clean() {
             gate.lock = None;
         }
+        imported.map(drop)
     }
 
     pub(super) fn flush_all(&self) {

@@ -388,6 +388,7 @@ impl SyncService {
             .opts
             .queue
             .run(scope, async move {
+                state.import_for_resync(scope).await;
                 if hard {
                     state.reset_key(scope)?;
                 } else {

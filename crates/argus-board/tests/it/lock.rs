@@ -9,8 +9,8 @@ use std::time::{Duration, SystemTime};
 
 use argus_board::BoardError;
 use argus_board::store::{
-    BoardDamage, LockWait, board_dir, empty_board, normalize, read_board, try_lock, with_board,
-    with_board_async,
+    BoardDamage, LockWait, board_dir, empty_board, normalize, read_board, stale_server_mark,
+    try_lock, with_board, with_board_async,
 };
 use serde_json::json;
 use tempfile::TempDir;
@@ -218,4 +218,24 @@ fn a_mutation_that_changes_nothing_writes_nothing() {
     .expect("a change");
     assert_eq!(name_of(home.path(), "lockme"), "Renamed");
     assert_ne!(fs::read_to_string(&file).expect("read"), before);
+}
+
+#[test]
+fn a_server_mark_is_stale_only_when_its_server_is_gone() {
+    let ours = format!("argus-server {} 2000", std::process::id());
+    let mut other = std::process::Command::new(if cfg!(windows) { "cmd" } else { "cat" })
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("a live process");
+    let live = format!("argus-server {} 1000", other.id());
+    let live_kept = stale_server_mark(&live, &ours);
+    other.kill().expect("stop the process we started");
+    other.wait().expect("reap it");
+    assert!(!live_kept);
+    assert!(stale_server_mark("argus-server 4294967294 1000", &ours));
+    let older_boot = format!("argus-server {} 1000", std::process::id());
+    assert!(stale_server_mark(&older_boot, &ours));
+    assert!(!stale_server_mark(&ours, &ours));
+    assert!(!stale_server_mark("", &ours));
 }

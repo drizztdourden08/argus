@@ -289,7 +289,15 @@ file code above, unchanged.
   and only when the file still carries the stamp of the last export. Then it releases the lock.
   Whenever `board.lock` is free, `board.json` equals the truth.
 - `with_board_async` waits for its commit to be flushed. A served verb does not wait.
-- The watcher ignores a change whose stamp is our own last flush and imports any other.
+- The watcher ignores a change whose stamp is our own last flush and imports any other. For 2 s
+  after a flush the stamp is not enough (a write in the same clock tick with the same length
+  shares it), so the bytes are compared with the sha of what we wrote. A failed import is
+  tried again 2 s later, up to 5 times. A read takes the file in when its stamp moved, and a
+  resync takes it in first.
+- Each gate is taken with a 5 s limit (`Locked` after), and a commit's closure that reads its
+  own board reads it without taking the gate again. A folder deleted while the server runs,
+  with nothing owed, is forgotten: rows, hot copy and gate state.
+- A truth call from async code runs through `block_in_place` on a multi-thread runtime.
 - On start, before sync, each board is recovered: no state row imports the file; an unchanged
   file loads the rows or flushes what was not flushed; a changed file with nothing unflushed is
   imported; both changed are merged per doc by the exported sha (a one-sided change wins, a
