@@ -765,5 +765,8 @@ fn the_review_the_compare_and_the_drift_doc_count_the_same_differences() {
     assert_eq!(drift.total, 6);
     assert_eq!(drift.by_kind, review.counts.by_kind);
     let by = review.counts.by_kind;
-    assert_eq!(by.chat + by.archive + by.folder + by.membership + by.thread, 6);
+    assert_eq!(
+        by.chat + by.archive + by.folder + by.membership + by.thread,
+        6
+    );
 }

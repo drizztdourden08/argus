@@ -18,7 +18,7 @@ pub use backup::{Manifest, UndoReport, undo};
 pub use compare::Compare;
 pub use counts::{ChatCounts, chat_counts};
 pub use drift::{Drift, drift_left, drift_of};
-pub use review::{build_counted_compare, drift_at_home};
 pub use job::{Env, Mode, Phase, Progress, Summary, lock_running, run, scan_and_plan};
 pub use onto::{Route, run_onto, scan_and_plan_onto};
+pub use review::{build_counted_compare, drift_at_home};
 pub use steps::{StepKind, StepSink, StepState, SyncStep};

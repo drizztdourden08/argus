@@ -3,8 +3,8 @@
 //! that a new plan is empty).
 
 use super::drift::drift_of;
-use super::review::drift_at_home;
 use super::job::{Env, Mode, Phase, Planned, Progress, Run, Summary, write_planned};
+use super::review::drift_at_home;
 use super::steps::StepSink;
 use crate::types::Account;
 

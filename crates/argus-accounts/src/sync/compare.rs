@@ -455,10 +455,7 @@ pub fn build_compare(planned: &Planned, accounts: &[Account]) -> Compare {
         scanned_at: planned.scan.at,
         accounts: cols.iter().map(|c| c.column.clone()).collect(),
         rows,
-        counts: Counts {
-            same,
-            different,
-        },
+        counts: Counts { same, different },
     }
 }
 

@@ -14,8 +14,8 @@ use argus_accounts::sync::Route;
 use argus_accounts::sync::backup::{self, UndoReport};
 use argus_accounts::sync::stamp::inputs_stamp;
 use argus_accounts::sync::{
-    Compare, Drift, Env, Mode, Progress, Summary, build_counted_compare, chat_counts, drift_at_home,
-    drift_left, lock_running, run, run_onto, scan_and_plan, scan_and_plan_onto,
+    Compare, Drift, Env, Mode, Progress, Summary, build_counted_compare, chat_counts,
+    drift_at_home, drift_left, lock_running, run, run_onto, scan_and_plan, scan_and_plan_onto,
 };
 use argus_accounts::types::{Account, Scope};
 use argus_core::Coll;

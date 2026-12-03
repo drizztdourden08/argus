@@ -22,7 +22,11 @@ pub(super) fn pending_count(rows: &[Row]) -> usize {
 /// The pending rows by the kind of change; each row is one change.
 pub(super) fn by_kind(rows: &[Row]) -> ByKind {
     let mut by = ByKind::default();
-    for diff in rows.iter().filter(|r| is_pending(r)).filter_map(|r| r.diff.as_ref()) {
+    for diff in rows
+        .iter()
+        .filter(|r| is_pending(r))
+        .filter_map(|r| r.diff.as_ref())
+    {
         match diff.kind {
             DiffKind::ChatMissing | DiffKind::History => by.chat += 1,
             DiffKind::Archive => by.archive += 1,
