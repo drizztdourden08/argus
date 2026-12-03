@@ -3,10 +3,9 @@ import { useEffect, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { errorMessage } from '../../api';
 import { openLineStream } from '../open-line-stream';
+import { OPENING_LINES } from '../overlord.constants';
 import type { TranscriptFeed, TranscriptLine } from '../overlord-transcript.type';
 import { readTranscript } from '../read-transcript';
-
-const OPENING_LINES = 400;
 
 const appendTo = (set: Dispatch<SetStateAction<TranscriptLine[]>>) => (line: TranscriptLine) => {
   set((held) => [...held, line]);
