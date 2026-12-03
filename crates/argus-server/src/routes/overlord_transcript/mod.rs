@@ -1,7 +1,8 @@
 //! The transcript of the hosted Overlord, for the owner's page only:
 //!
 //! - `GET /api/overlord/transcript?session=<id>&after=<n>` is `{session, lines, next}`: the events
-//!   after the first `n` lines as JSON (`next` is the `after` of the next read)
+//!   after the first `n` lines as JSON (`next` is the `after` of the next read); `tail=<t>` keeps
+//!   only the last `t` of them, so the page opens on the end of a long transcript
 //! - `GET /api/overlord/transcript/stream?session=<id>&after=<n>` is the same lines as server-sent
 //!   `line` events (`{session, index, event}`, the `id` is the index), replayed from `after` or from
 //!   `Last-Event-ID`, then live. It is told of a new line by the transcript feed; nothing polls.
@@ -80,7 +81,8 @@ async fn read(ctx: Ctx) -> Reply {
         ));
     };
     let page = page_of(&ctx, &session, number(&ctx, "after").unwrap_or(0)).await?;
-    let lines: Vec<Value> = page.lines.iter().map(|l| as_event(l)).collect();
+    let kept = number(&ctx, "tail").map_or(0, |t| page.lines.len().saturating_sub(t));
+    let lines: Vec<Value> = page.lines[kept..].iter().map(|l| as_event(l)).collect();
     Ok(json_reply(
         200,
         &json!({ "session": session, "lines": lines, "next": page.next }),

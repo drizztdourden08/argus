@@ -6,6 +6,8 @@ import { openLineStream } from '../open-line-stream';
 import type { TranscriptFeed, TranscriptLine } from '../overlord-transcript.type';
 import { readTranscript } from '../read-transcript';
 
+const OPENING_LINES = 400;
+
 const appendTo = (set: Dispatch<SetStateAction<TranscriptLine[]>>) => (line: TranscriptLine) => {
   set((held) => [...held, line]);
 };
@@ -17,10 +19,12 @@ const useOverlordTranscript = (sessionId: string | null): TranscriptFeed => {
   useEffect(() => {
     let live = true;
     let close = () => {};
-    readTranscript(0).then(
+    readTranscript(0, OPENING_LINES).then(
       (page) => {
         if (!live) return;
-        setLines((page.lines ?? []).map((event, at) => ({ index: at + 1, event })));
+        const held = page.lines ?? [];
+        const first = page.next - held.length;
+        setLines(held.map((event, at) => ({ index: first + at + 1, event })));
         setProblem(null);
         if (page.session) close = openLineStream(page.session, page.next, appendTo(setLines));
       },

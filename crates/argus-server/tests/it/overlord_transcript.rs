@@ -43,6 +43,11 @@ async fn lines_come_after_the_index_and_a_foreign_origin_is_refused() {
         .send(t.page(read("/api/overlord/transcript?session=s1&after=2")))
         .await;
     assert_eq!(rest.json()["lines"], json!([{ "n": 2 }]));
+    let tail = t
+        .send(t.page(read("/api/overlord/transcript?session=s1&tail=2")))
+        .await;
+    assert_eq!(tail.json()["lines"], json!([{ "n": 1 }, { "n": 2 }]));
+    assert_eq!(tail.json()["next"], json!(3));
     let foreign = read("/api/overlord/transcript?session=s1").header("Origin", "http://evil.test");
     assert_eq!(t.send(foreign).await.status, 403);
     let bad = t
