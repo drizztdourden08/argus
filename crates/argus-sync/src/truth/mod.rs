@@ -143,7 +143,9 @@ impl Truth {
         let key = key.to_owned();
         self.hub.state.spawn(async move {
             tokio::time::sleep(IMPORT_RETRY).await;
-            drop(tokio::task::spawn_blocking(move || me.take_in(&key, left - 1)));
+            drop(tokio::task::spawn_blocking(move || {
+                me.take_in(&key, left - 1)
+            }));
         });
     }
 }

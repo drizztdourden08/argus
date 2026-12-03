@@ -2,8 +2,8 @@
 //! file, run the change on a copy, write the rows that changed, mirror the docs and hand the
 //! board to the flusher.
 
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use argus_board::Board;
 use argus_board::error::BoardError;
@@ -14,9 +14,9 @@ use argus_core::clock::now_iso;
 use argus_core::counters::{self, Counter};
 
 use super::InCommit;
+use super::flush::flush_locked;
 use super::gate::{Entry, Gate, stat};
 use super::hub::Hub;
-use super::flush::flush_locked;
 use super::{import, recover};
 
 /// Writes `after` as the next commit of a board and makes it the hot copy.
