@@ -511,7 +511,13 @@ impl Prepared {
                 last = (shown.to_owned(), steps.to_vec());
             },
         );
+        self.finish(done, &last)
+    }
+
+    /// Logs the end of the switch, then records a failure or an account it could not confirm.
+    fn finish(&self, done: Done, last: &(String, Vec<Step>)) -> Result<Done, String> {
         let outcome = outcome_of(&done);
+        let ends = (self.from.key.as_str(), self.to.key.as_str());
         let shown = (last.0.as_str(), last.1.as_slice());
         let record = log_record(&self.id, ends, self.origin, shown, &outcome);
         self.svc.log.info("accounts switch ended", record);
