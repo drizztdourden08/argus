@@ -272,22 +272,26 @@ impl Cycle {
     }
 
     /// A lead that started working after the cycle did. In an estimating cycle it is asked for an
-    /// estimate; in an asked cycle it is asked for its handover at once. A lead already in the
-    /// cycle is left as it is.
+    /// estimate; in an asked cycle it is asked for its handover at once. A ready cycle no switch
+    /// used yet asks again: the owner wrote to a lead after the others handed over, and Claude
+    /// must not close on its turn. A lead already in the cycle is left as it is.
     ///
     /// # Errors
-    /// The cycle no longer waits on its leads.
+    /// The cycle is done or called off.
     pub fn add_lead(
         &mut self,
         lead: &Lead,
         id: String,
         now: &str,
     ) -> Result<Vec<Effect>, ProtocolError> {
-        if !self.phase.is_open() {
+        if !self.phase.is_open() && self.phase != CyclePhase::Ready {
             return Err(ProtocolError::Closed(self.phase));
         }
         if self.handover_of(&lead.board, &lead.thread).is_some() {
             return Ok(Vec::new());
+        }
+        if self.phase == CyclePhase::Ready {
+            self.phase = CyclePhase::Asked;
         }
         let (state, kind) = if self.phase == CyclePhase::Estimating {
             (HandoverState::EstimateAsked, WakeKind::Estimate)
@@ -499,13 +503,20 @@ impl Cycle {
     }
 
     fn check_ready(&mut self, use_now: Option<f64>) -> Option<Effect> {
-        (self.phase == CyclePhase::Asked && self.all_ready())
-            .then(|| self.close(use_now, Vec::new()))
+        (self.phase == CyclePhase::Asked && self.all_ready()).then(|| self.close(use_now))
     }
 
-    fn close(&mut self, use_now: Option<f64>, cut_off: Vec<String>) -> Effect {
+    /// The cycle is ready. Its event names every lead cut off so far, so a cycle that closes again
+    /// after a late lead still reports the ones cut off the first time.
+    fn close(&mut self, use_now: Option<f64>) -> Effect {
         self.phase = CyclePhase::Ready;
         self.use_at_ready = use_now;
+        let cut_off = self
+            .leads
+            .iter()
+            .filter(|h| h.state == HandoverState::CutOff)
+            .map(|h| h.id.clone())
+            .collect();
         Effect::CycleReady(CycleEvent {
             cycle: self.id.clone(),
             account: self.account.clone(),
@@ -520,12 +531,10 @@ impl Cycle {
         if !self.phase.is_open() {
             return Vec::new();
         }
-        let mut cut = Vec::new();
         for h in self.leads.iter_mut().filter(|h| h.state.is_pending()) {
             h.state = HandoverState::CutOff;
-            cut.push(h.id.clone());
         }
-        vec![self.close(use_now, cut)]
+        vec![self.close(use_now)]
     }
 
     /// The resumer's verdict on one handover after the switch. Once every handover has one, the
@@ -743,10 +752,27 @@ mod tests {
     }
 
     #[test]
-    fn a_new_lead_after_the_cycle_closed_is_refused() {
+    fn a_new_lead_after_the_cycle_is_spent_is_refused() {
         let (mut c, _) = cycle(CycleMode::Now, &[]);
+        c.spend();
         let err = c.add_lead(&lead("brock"), "H-1".into(), NOW).unwrap_err();
         assert_eq!(err.status(), 409);
+    }
+
+    #[test]
+    fn a_new_lead_in_a_ready_cycle_asks_again_and_keeps_the_cut_offs() {
+        let (mut c, _) = cycle(CycleMode::Now, &["rotp"]);
+        c.cut_off_rest(Some(97.0));
+        assert_eq!(c.phase, CyclePhase::Ready);
+        let effects = c.add_lead(&lead("brock"), "H-2".into(), NOW).unwrap();
+        assert_eq!(kinds(&effects), [WakeKind::Request]);
+        assert_eq!(c.phase, CyclePhase::Asked);
+        assert_eq!(c.leads[1].state, HandoverState::Asked);
+        let closed = c.cut_off_rest(Some(98.0));
+        let Some(Effect::CycleReady(event)) = closed.first() else {
+            panic!("the cycle closes again");
+        };
+        assert_eq!(event.cut_off, ["H-1", "H-2"]);
     }
 
     #[test]

@@ -139,7 +139,9 @@ struct Go {
     from: HoldOff,
     to: String,
     handover: bool,
-    /// Whether the switch spends a ready cycle.
+    /// Whether the switch started from a ready cycle. The switch still runs its handover step
+    /// (it adds a lead that started working since and waits for it); the cycle is spent once the
+    /// switch ends, failed or not, so no later switch reuses those handovers.
     spend: bool,
     /// The id of the countdown the switch comes from.
     id: String,
@@ -379,7 +381,7 @@ impl RulesDesk {
             from: HoldOff::after_cancel(view),
             label: label_of(snapshot, &to),
             to,
-            handover: view.rules.handover != HandoverMode::Off && !ready,
+            handover: view.rules.handover != HandoverMode::Off,
             spend: ready,
             id,
         })
@@ -425,10 +427,10 @@ impl RulesDesk {
         let text = format!("The countdown ended: the switch to {} starts.", go.label);
         let line = Line::new(Stage::Countdown, LineState::Done, text);
         self.world.note(vec![line]).await;
+        let result = self.world.switch(&go.to, go.handover).await;
         if go.spend {
             self.world.spend_cycle().await;
         }
-        let result = self.world.switch(&go.to, go.handover).await;
         if let Err(e) = &result {
             self.tell_failure(&go, e).await;
         }

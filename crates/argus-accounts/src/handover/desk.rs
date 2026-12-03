@@ -234,6 +234,20 @@ impl Desk {
         self.threads.working_leads()
     }
 
+    /// The leads working now that the current cycle does not hold: the ones that started a turn
+    /// after the ask, such as a lead the owner wrote to while the others handed over.
+    #[must_use]
+    pub fn late_leads(&self) -> Vec<Lead> {
+        let Some(cycle) = self.cycle() else {
+            return Vec::new();
+        };
+        self.threads
+            .working_leads()
+            .into_iter()
+            .filter(|l| cycle.handover_of(&l.board, &l.thread).is_none())
+            .collect()
+    }
+
     /// The live agents of a lead with their model and context size.
     #[must_use]
     pub fn agent_loads(&self, board: &str, thread: &str) -> Vec<AgentLoad> {
@@ -426,7 +440,7 @@ mod tests {
 
     #[derive(Default)]
     struct World {
-        leads: Vec<Lead>,
+        leads: Mutex<Vec<Lead>>,
         wakes: Mutex<Vec<(String, WakeKind, String)>>,
         notices: Mutex<Vec<String>>,
         counters: Mutex<HashMap<String, u64>>,
@@ -435,7 +449,7 @@ mod tests {
 
     impl Threads for World {
         fn working_leads(&self) -> Vec<Lead> {
-            self.leads.clone()
+            self.leads.lock().unwrap().clone()
         }
         fn wake(
             &self,
@@ -491,7 +505,7 @@ mod tests {
 
     fn desk(boards: &[&str]) -> (Arc<World>, Desk) {
         let world = Arc::new(World {
-            leads: boards.iter().map(|b| lead(b)).collect(),
+            leads: Mutex::new(boards.iter().map(|b| lead(b)).collect()),
             ..World::default()
         });
         let desk = Desk::new(world.clone(), world.clone(), world.clone()).unwrap();
@@ -662,5 +676,24 @@ mod tests {
         let wakes = world.wakes.lock().unwrap();
         assert_eq!(wakes.len(), 3);
         assert!(wakes.iter().all(|(_, kind, _)| *kind == WakeKind::Estimate));
+    }
+
+    #[test]
+    fn a_lead_working_after_a_ready_cycle_is_late_and_asked_again() {
+        let (world, desk) = desk(&["rotp"]);
+        let defaults = EstimateDefaults::default();
+        begin(&desk, CycleMode::Now);
+        desk.cut_off_rest(Some(97.0)).unwrap();
+        assert_eq!(desk.late_leads().len(), 0);
+        world.leads.lock().unwrap().push(lead("brock"));
+        let late = desk.late_leads();
+        assert_eq!(late.len(), 1);
+        assert_eq!(late[0].board, "brock");
+        let added = desk.add_lead(&late[0], &defaults).unwrap();
+        assert_eq!(added.cycle.phase, CyclePhase::Asked);
+        assert_eq!(added.cycle.leads[1].state, HandoverState::Asked);
+        let last = world.wakes.lock().unwrap().last().cloned();
+        assert_eq!(last, Some(("brock".into(), WakeKind::Request, "H-2".into())));
+        assert_eq!(desk.late_leads().len(), 0);
     }
 }

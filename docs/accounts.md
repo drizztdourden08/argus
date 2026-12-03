@@ -147,7 +147,11 @@ The steps, in order, each shown in the `switch` doc with its phase:
 1. `handover`: ask every working lead for a handover and wait for them (only when the switch was
    started with handover). After 10 minutes, or at once on "Switch anyway", the leads that are
    not ready are cut off. About every 5 seconds the wait also looks for an idle lead (see "The idle
-   rule" below), and the owner may skip the wait for the whole step or for one lead.
+   rule" below), and the owner may skip the wait for the whole step or for one lead. A lead that
+   starts working after the ask (the owner wrote to it while the others handed over) is asked
+   too, even when every other handover is in, and the step waits for it within the same 10
+   minutes. Past them it is cut off with the rest. The step runs whenever the rule asks for a
+   handover, also when the cycle was ready before the countdown ended.
 2. `close`: close the app politely (the main window of each process in its install folder, up to 20
    seconds). Argus never kills a process by name. A chat that looked mid-turn is noted.
 3. `save_login`: save the login of the account being left.

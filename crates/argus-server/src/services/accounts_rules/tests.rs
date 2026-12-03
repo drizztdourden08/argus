@@ -226,19 +226,19 @@ async fn a_rule_with_a_handover_asks_the_switch_for_one() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_completed_cycle_means_the_switch_skips_the_handover() {
+async fn a_completed_cycle_still_runs_the_handover_step_and_is_spent_after() {
     let mut snap = snapshot(98.0, 10.0, HandoverMode::Auto);
     snap.cycle = CycleView::Ready;
     let (world, desk) = desk_with(snap);
     desk.evaluate().await;
     wait_grace().await;
-    assert_eq!(world.calls().last().unwrap(), "switch b false");
+    assert_eq!(world.calls().last().unwrap(), "spend_cycle");
     let calls = world.calls();
-    let spent = calls.iter().position(|c| c == "spend_cycle").unwrap();
+    let switched = calls.iter().position(|c| c == "switch b true").unwrap();
     assert_eq!(
-        calls[spent + 1],
-        "switch b false",
-        "closed before the switch"
+        calls[switched + 1],
+        "spend_cycle",
+        "the switch waits for a late lead first, then the cycle is spent"
     );
     world.change(|s| s.active = Some("b".to_owned()));
     desk.evaluate().await;

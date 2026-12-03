@@ -21,6 +21,7 @@ use argus_core::ids::PORTFOLIO;
 use argus_notify::{By, Level, PingRequest};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::Receiver;
+use tokio::sync::broadcast::error::TryRecvError;
 
 use super::AccountsService;
 use super::accounts_handover::{Handovers, use_now};
@@ -633,14 +634,15 @@ impl<'a> ServerStages<'a> {
         }
     }
 
+    /// Waits until the cycle is ready, or cuts off the rest at `end` or when the owner says go
+    /// anyway. Every few seconds it settles idle leads and adds a lead that started working.
     fn wait_ready(
         &self,
         desk: &Handovers,
         events: &mut Receiver<CycleEvent>,
-        cycle: &str,
+        (cycle, end): (&str, Instant),
         now_use: Option<f64>,
     ) -> Result<String, Stop> {
-        let end = Instant::now() + HANDOVER_WAIT;
         let mut polls = 0_u32;
         loop {
             if self.run.control.cancelled() {
@@ -664,42 +666,32 @@ impl<'a> ServerStages<'a> {
             polls += 1;
             if polls % IDLE_SWEEP_POLLS == 0 {
                 desk.confirm_idle_sweep(&self.run.accounts);
+                desk.add_late_leads(&self.run.accounts);
             }
             std::thread::sleep(HANDOVER_POLL);
         }
     }
-}
 
-fn ready_note(event: &CycleEvent) -> String {
-    if event.cut_off.is_empty() {
-        "every handover is ready".to_owned()
-    } else {
-        format!("{} handover(s) cut off", event.cut_off.len())
-    }
-}
-
-impl Stages for ServerStages<'_> {
-    fn handover(&self) -> Result<String, Stop> {
+    /// The cycle the switch waits on, with its ready event when it needs no wait: the open one
+    /// the rule started at its switch point, asked now, or a Now cycle. A ready cycle of this
+    /// account comes back as it is.
+    fn open_cycle(
+        &self,
+        desk: &Handovers,
+        now_use: Option<f64>,
+    ) -> Result<(String, Option<CycleEvent>), Stop> {
         let accounts = &self.run.accounts;
-        let desk = accounts
-            .handovers()
-            .ok_or_else(|| Stop::Failed("the handover desk has not started".to_owned()))?;
-        let mut events = desk.subscribe();
-        let now_use = use_now(accounts, &self.run.from.key);
+        let from = &self.run.from.key;
         if let Some(open) = desk
             .desk()
             .cycle()
-            .filter(|c| c.phase.is_open() && c.account == self.run.from.key)
+            .filter(|c| c.phase.is_open() && &c.account == from)
         {
-            // The rule opened this cycle at its switch point: wait for it instead of a new one.
             let asked = desk.ask_all(now_use, accounts).ok();
-            return match asked.and_then(|a| a.event) {
-                Some(event) => Ok(ready_note(&event)),
-                None => self.wait_ready(&desk, &mut events, &open.id, now_use),
-            };
+            return Ok((open.id, asked.and_then(|a| a.event)));
         }
         let request = StartRequest {
-            account: self.run.from.key.clone(),
+            account: from.clone(),
             mode: CycleMode::Now,
             k: accounts.config().k,
             ask_at: None,
@@ -711,9 +703,47 @@ impl Stages for ServerStages<'_> {
         // A Now cycle asks at start; asking again is harmless and covers a desk that did not.
         let asked = desk.ask_all(now_use, accounts).ok();
         let ready = started.event.or_else(|| asked.and_then(|a| a.event));
-        match ready {
-            Some(event) => Ok(ready_note(&event)),
-            None => self.wait_ready(&desk, &mut events, &started.cycle.id, now_use),
+        Ok((started.cycle.id, ready))
+    }
+}
+
+/// Drops the events already received, so a wait only sees what happens after it starts.
+fn drain(events: &mut Receiver<CycleEvent>) {
+    while matches!(events.try_recv(), Ok(_) | Err(TryRecvError::Lagged(_))) {}
+}
+
+fn ready_note(event: &CycleEvent) -> String {
+    if event.cut_off.is_empty() {
+        "every handover is ready".to_owned()
+    } else {
+        format!("{} handover(s) cut off", event.cut_off.len())
+    }
+}
+
+impl Stages for ServerStages<'_> {
+    /// Asks every working lead and waits for them. A lead that started a turn after the ask (the
+    /// owner wrote to it while the others handed over) is asked too, even when the cycle was
+    /// ready already, so Claude never closes on its turn and the resume sends it on. The whole
+    /// step shares one wait limit; past it, a late lead is cut off with the rest.
+    fn handover(&self) -> Result<String, Stop> {
+        let accounts = &self.run.accounts;
+        let desk = accounts
+            .handovers()
+            .ok_or_else(|| Stop::Failed("the handover desk has not started".to_owned()))?;
+        let mut events = desk.subscribe();
+        let now_use = use_now(accounts, &self.run.from.key);
+        let end = Instant::now() + HANDOVER_WAIT;
+        let (cycle, ready) = self.open_cycle(&desk, now_use)?;
+        let mut note = match ready {
+            Some(event) => ready_note(&event),
+            None => self.wait_ready(&desk, &mut events, (&cycle, end), now_use)?,
+        };
+        loop {
+            drain(&mut events);
+            if desk.add_late_leads(accounts) == 0 {
+                return Ok(note);
+            }
+            note = self.wait_ready(&desk, &mut events, (&cycle, end), now_use)?;
         }
     }
 

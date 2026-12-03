@@ -164,7 +164,17 @@ impl Handovers {
     /// See [`Desk::add_lead`].
     pub fn add_lead(&self, lead: &Lead, accounts: &AccountsService) -> Result<Outcome, DeskError> {
         let defaults = accounts.config().estimate_defaults;
-        self.logged(accounts, |d| d.add_lead(lead, &defaults))
+        self.published(self.logged(accounts, |d| d.add_lead(lead, &defaults)))
+    }
+
+    /// Adds every lead working now that the cycle does not hold yet, and returns how many it
+    /// added. A ready cycle no switch spent asks again, so a lead the owner wrote to after the ask
+    /// hands over before Claude closes. Blocking.
+    pub fn add_late_leads(&self, accounts: &AccountsService) -> usize {
+        let late = self.desk.late_leads();
+        late.iter()
+            .map(|lead| usize::from(self.add_lead(lead, accounts).is_ok()))
+            .sum()
     }
 
     /// The owner skips one lead's wait: ready with `file`, or cut off without one. Blocking.
