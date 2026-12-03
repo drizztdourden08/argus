@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::time::Duration;
 
-use argus_core::clock::iso_from_ms;
+use argus_core::clock::{iso_from_ms, parse_ms};
 
 use super::fallback::latest_sample;
 use super::{UNAUTHORIZED, rate_limit_of};
@@ -98,6 +98,8 @@ pub struct Poll<'a> {
 pub const MIN_GAP: Duration = Duration::from_secs(60);
 /// The longest an account is backed off after a 429.
 pub const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
+/// The longest a good read waits because of an earlier 429 (see [`calm_wait`]).
+const CALM_CAP: Duration = Duration::from_secs(5 * 60);
 /// The error shown on the last good read of a rate-limited account, before the time.
 const RATE_LIMITED_TEXT: &str = "rate limited, retrying at ";
 
@@ -117,6 +119,13 @@ struct Slot {
     last: Option<PollResult>,
     /// The last good read.
     good: Option<Usage>,
+    /// When the last good read was made (epoch milliseconds).
+    good_at: Option<i64>,
+    /// The gap between a good read and the 429 that followed it, the longest one seen while the
+    /// 429s are recent; zero when none is.
+    too_short_ms: i64,
+    /// When the last 429 came (epoch milliseconds).
+    limited_at: i64,
 }
 
 impl Schedule {
@@ -175,10 +184,11 @@ fn poll_one(
             if let Some(limit) = binding_limit(&usage) {
                 burn.record(&account.key, now_ms, limit.percent);
             }
-            let wait = next_interval(poll.config, account, poll.active, &usage);
-            slot.not_before = now_ms + millis(wait);
+            let own = next_interval(poll.config, account, poll.active, &usage);
+            slot.not_before = now_ms + millis(calm_wait(slot, own, now_ms));
             slot.backoff_ms = 0;
             slot.good = Some(usage.clone());
+            slot.good_at = Some(now_ms);
             (usage, None)
         }
         Err(e) => {
@@ -186,7 +196,7 @@ fn poll_one(
                 rate_limited_read(account, poll, slot, asked, now_ms)
             } else {
                 slot.not_before = now_ms + millis(MIN_GAP);
-                (fallback(account, poll.app, &e), Some(e))
+                (failed_read(account, poll.app, slot, &e), Some(e))
             }
         }
     };
@@ -210,6 +220,11 @@ fn rate_limited_read(
     asked: Option<u64>,
     now_ms: i64,
 ) -> (Usage, Option<String>) {
+    // Only a 429 right after a good read says how short a gap the endpoint refuses.
+    if let Some(at) = slot.good_at.filter(|_| slot.backoff_ms == 0) {
+        slot.too_short_ms = slot.too_short_ms.max(now_ms - at);
+    }
+    slot.limited_at = now_ms;
     let own = slot.good.as_ref().map_or_else(
         || next_interval(poll.config, account, poll.active, &Usage::default()),
         |u| next_interval(poll.config, account, poll.active, u),
@@ -229,6 +244,39 @@ fn rate_limited_read(
         .unwrap_or_else(|| fallback(account, poll.app, &text));
     usage.error = Some(text.clone());
     (usage, Some(text))
+}
+
+/// The wait after a good read: the account's own interval, but while a 429 is recent at least
+/// twice the gap that ran into it (at most [`CALM_CAP`]). Without it an account the endpoint
+/// allows one read per two minutes, polled every minute, fails every other read. A 429 is
+/// forgotten [`MAX_BACKOFF`] after it came.
+fn calm_wait(slot: &mut Slot, own: Duration, now_ms: i64) -> Duration {
+    if now_ms - slot.limited_at > millis(MAX_BACKOFF) {
+        slot.too_short_ms = 0;
+    }
+    let floor = Duration::from_millis(slot.too_short_ms.unsigned_abs() * 2).min(CALM_CAP);
+    own.max(floor)
+}
+
+/// The result of a read that failed for another reason than a 429: the newer of the last good
+/// read and the Desktop log, with the error. The log alone could be far older than the last read
+/// (Desktop logs only the account it runs as), and the rules must not switch on a stale percent.
+fn failed_read(account: &Account, app: Option<&Path>, slot: &Slot, failure: &str) -> Usage {
+    let logged = fallback(account, app, failure);
+    let Some(good) = slot
+        .good
+        .as_ref()
+        .filter(|g| read_ms(g) >= read_ms(&logged))
+    else {
+        return logged;
+    };
+    let mut usage = good.clone();
+    usage.error = Some(failure.to_owned());
+    usage
+}
+
+fn read_ms(usage: &Usage) -> Option<i64> {
+    usage.read_at.as_deref().and_then(parse_ms)
 }
 
 fn fetch(dir: &Path, poll: &Poll<'_>) -> Result<Usage, String> {
@@ -483,6 +531,60 @@ mod tests {
         let again = pass(vec![], &mut schedule, 59_000);
         assert!((again.usage.limits[0].percent - 10.0).abs() < f64::EPSILON);
         assert_eq!(schedule.wait(59_000), Duration::from_secs(241));
+    }
+
+    #[test]
+    fn after_a_429_a_good_read_waits_twice_the_gap_that_ran_into_it() {
+        let config = AccountsConfig {
+            fast_poll_seconds: 60,
+            ..AccountsConfig::default()
+        };
+        let mut slot = Slot::default();
+        let fast = Duration::from_secs(60);
+        assert_eq!(calm_wait(&mut slot, fast, 0), fast);
+        slot.good_at = Some(0);
+        let source = FakeSource(Mutex::new(Vec::new()));
+        let creds = FakeCreds {
+            refresh: Err(String::new()),
+        };
+        let poll = Poll {
+            source: &source,
+            creds: &creds,
+            app: None,
+            config: &config,
+            active: None,
+        };
+        rate_limited_read(&account(None), &poll, &mut slot, Some(60), 60_000);
+        assert_eq!(slot.too_short_ms, 60_000);
+        assert_eq!(
+            calm_wait(&mut slot, fast, 120_000),
+            Duration::from_secs(120)
+        );
+        assert_eq!(
+            calm_wait(&mut slot, fast, 60_000 + 1_800_001),
+            fast,
+            "forgotten"
+        );
+    }
+
+    #[test]
+    fn a_failed_read_keeps_the_last_good_read_over_an_older_desktop_log() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("plan-usage-history.json"),
+            r#"{"samples":[{"t":5,"org":"o","u":{"fh":100,"sd":8}}]}"#,
+        )
+        .unwrap();
+        let mut slot = Slot::default();
+        let logged = failed_read(&account(Some("o")), Some(dir.path()), &slot, "boom");
+        assert_eq!(logged.error.as_deref(), Some(FALLBACK_ERROR));
+        slot.good = Some(Usage {
+            read_at: Some(iso_from_ms(60_000)),
+            ..usage(40.0)
+        });
+        let kept = failed_read(&account(Some("o")), Some(dir.path()), &slot, "boom");
+        assert!((kept.limits[0].percent - 40.0).abs() < f64::EPSILON);
+        assert_eq!(kept.error.as_deref(), Some("boom"));
     }
 
     #[test]

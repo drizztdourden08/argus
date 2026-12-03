@@ -67,10 +67,15 @@ refresh token and the expiry back). No token is ever logged, put in a doc or sen
 
 The usage poll calls `GET https://api.anthropic.com/api/oauth/usage` for each account with the
 CLI login. It reads `limits[]` first and keeps limit kinds it does not know. A failed call keeps
-the last good read and shows its age. The Desktop usage log is the fallback.
+the last good read and shows its age. The Desktop usage log is the fallback, used only when it is
+newer than the last good read or there is none, so the rules never act on an older percent.
 
 - Every `pollMinutes` (5) per account, and every `fastPollSeconds` (60) once any limit is at
   `fastAt` (80) percent or more.
+- A 429 waits what `Retry-After` asks, else twice the last wait, from 1 to 30 minutes. While a 429
+  is under 30 minutes old, a good read waits at least twice the gap that ran into it, at most 5
+  minutes. So an account the endpoint reads once per 2 minutes settles there instead of failing
+  every other read.
 - Each account is a doc in `Accounts` with its limits, its binding limit, the burn rate in points
   a minute over the last 20 minutes, its CLI login, its Desktop login and its rules.
 - Toasts, once per limit window: a warning at `warnAt` (80); for the account Desktop is on and
