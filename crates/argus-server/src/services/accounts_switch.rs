@@ -470,6 +470,9 @@ impl Prepared {
         let stages = ServerStages::new(&self);
         refresh_version(&self.accounts, &self.app);
         self.accounts.note_switch(&self.opening_lines());
+        let ends = (self.from.key.as_str(), self.to.key.as_str());
+        let started = switch_doc(&self.id, ends, self.origin, "started", &[]);
+        self.svc.log.info("accounts switch started", started);
         let journal = journal_of(&self.svc);
         let plan = Plan {
             id: &self.id,
@@ -509,6 +512,9 @@ impl Prepared {
             },
         );
         let outcome = outcome_of(&done);
+        let shown = (last.0.as_str(), last.1.as_slice());
+        let record = log_record(&self.id, ends, self.origin, shown, &outcome);
+        self.svc.log.info("accounts switch ended", record);
         if let Err(why) = &outcome {
             self.put(
                 &last.0,
@@ -596,6 +602,19 @@ fn switch_doc(
         "steps": steps,
         "error": null,
     })
+}
+
+/// The server log line of a finished switch, with every step and how it ended. The `switch` doc
+/// is rewritten by the next switch; the log keeps each one.
+fn log_record(
+    id: &str,
+    ends: (&str, &str),
+    origin: Origin,
+    (phase, steps): (&str, &[Step]),
+    outcome: &Result<(), String>,
+) -> Value {
+    let doc = switch_doc(id, ends, origin, phase, steps);
+    with_error(doc, outcome.as_ref().err().map(String::as_str))
 }
 
 fn with_error(mut doc: Value, error: Option<&str>) -> Value {
@@ -945,7 +964,38 @@ fn put_login(
 mod tests {
     use argus_accounts::desktop::{Done, Step, StepStatus};
 
-    use super::{Backup, Control, Origin, outcome_of, switch_doc, unverified_text, with_error};
+    use super::{
+        Backup, Control, Origin, log_record, outcome_of, switch_doc, unverified_text, with_error,
+    };
+
+    #[test]
+    fn the_server_log_keeps_each_step_and_the_failure_of_a_switch() {
+        let steps = [Step {
+            id: "handover",
+            label: "Ask the leads for handovers".to_owned(),
+            status: StepStatus::Done,
+            detail: "every handover is ready".to_owned(),
+        }];
+        let failed = Err("the copy failed".to_owned());
+        let line = log_record(
+            "SW-1",
+            ("a", "b"),
+            Origin::Rule,
+            ("failed", &steps[..]),
+            &failed,
+        );
+        assert_eq!(line["from"], "a");
+        assert_eq!(line["steps"][0]["detail"], "every handover is ready");
+        assert_eq!(line["error"], "the copy failed");
+        let done = log_record(
+            "SW-2",
+            ("a", "b"),
+            Origin::Owner,
+            ("verifying", &steps[..]),
+            &Ok(()),
+        );
+        assert_eq!(done["error"], serde_json::Value::Null);
+    }
 
     #[test]
     fn the_confirmed_version_has_no_warning() {

@@ -145,7 +145,9 @@ Switch button of an account card, the tray, a toast link or an auto-switch rule.
 at a time. Argus refuses a target that cannot receive, that has no known Desktop account, or that
 Desktop already runs as.
 
-The steps, in order, each shown in the `switch` doc with its phase:
+The steps, in order, each shown in the `switch` doc with its phase. The next switch rewrites that
+doc, so the server log (`logs/server.log`) keeps a line when a switch starts and one when it ends,
+with every step, its note and the error if any:
 
 1. `handover`: ask every working lead for a handover and wait for them (only when the switch was
    started with handover). After 10 minutes, or at once on "Switch anyway", the leads that are
