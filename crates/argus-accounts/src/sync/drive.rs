@@ -2,7 +2,8 @@
 //! plan, and the apply half of a copy or merge (refuse while Claude runs, back up, write, check
 //! that a new plan is empty).
 
-use super::drift::{drift_at_home, drift_of};
+use super::drift::drift_of;
+use super::review::drift_at_home;
 use super::job::{Env, Mode, Phase, Planned, Progress, Run, Summary, write_planned};
 use super::steps::StepSink;
 use crate::types::Account;

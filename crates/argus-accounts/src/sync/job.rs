@@ -79,8 +79,8 @@ pub struct Summary {
     pub mode: Mode,
     /// The changes found, by kind: what the run writes, on every scope.
     pub drift: Drift,
-    /// The changes found on the home scopes of the accounts only, the count the cards, the
-    /// compare and the review show ([`super::drift_at_home`]).
+    /// The rows the next sync would change on the home scopes of the accounts, the count the
+    /// cards, the compare and the review show ([`super::review::drift_at_home`]).
     pub home_drift: Drift,
     /// How many of the chat changes copy a chat to an account that lacks it; the rest bring a
     /// copy up to date.

@@ -16,6 +16,7 @@
 pub mod cleanup;
 pub mod decide;
 pub mod diff;
+pub mod pending;
 pub mod records;
 pub mod rows;
 pub mod run;
@@ -30,7 +31,8 @@ use serde::Serialize;
 
 pub use cleanup::{Candidate, Cleanup, cleanup};
 pub use decide::{Edit, Request, plan_review};
-pub use rows::build_review;
+pub use pending::drift_at_home;
+pub use rows::{build_counted_compare, build_review};
 pub use run::run_review;
 
 use super::compare::{Column, Status};
@@ -127,9 +129,9 @@ pub struct Row {
 pub struct Counts {
     /// The chats of each account's home scope, by account key.
     pub chats: BTreeMap<String, usize>,
-    /// Rows with a difference.
+    /// Rows the next sync would change (see [`pending`]).
     pub differences: usize,
-    /// What the automatic sync would change, by kind (as the Compare counts).
+    /// The pending rows by kind; they add up to `differences`.
     pub by_kind: ByKind,
 }
 

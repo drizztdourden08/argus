@@ -751,3 +751,19 @@ fn a_copy_passes_its_target_to_the_sidebar_write_and_a_merge_passes_none() {
     assert_eq!(onto.target, Some(s()));
     assert_eq!(world.auto().target, None);
 }
+
+#[test]
+fn the_review_the_compare_and_the_drift_doc_count_the_same_differences() {
+    let world = World::new();
+    let auto = world.auto();
+    let review = build_review(&auto, &world.accounts);
+    let compare = build_counted_compare(&auto, &world.accounts);
+    let drift = drift_at_home(&auto, &world.accounts);
+    assert_eq!(review.counts.differences, 6);
+    assert_eq!(compare.counts.different, 6);
+    assert_eq!(compare.counts.same, compare.rows.len() - 6);
+    assert_eq!(drift.total, 6);
+    assert_eq!(drift.by_kind, review.counts.by_kind);
+    let by = review.counts.by_kind;
+    assert_eq!(by.chat + by.archive + by.folder + by.membership + by.thread, 6);
+}

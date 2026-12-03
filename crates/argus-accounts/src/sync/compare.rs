@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::drift::drift_of;
 use super::job::{Chat, Planned, ScopeScan};
 use crate::catalog::plan::ChangeKind;
 use crate::sidebar::FolderStep;
@@ -95,10 +94,9 @@ pub struct Row {
 pub struct Counts {
     /// Rows where every cell is the same.
     pub same: usize,
-    /// Rows with a difference.
+    /// Rows with a difference between the cells (`build_counted_compare` counts the rows the
+    /// sync would change instead).
     pub different: usize,
-    /// What a sync would change, by kind.
-    pub by_kind: super::drift::ByKind,
 }
 
 /// The answer of `GET /api/accounts/compare`.
@@ -460,7 +458,6 @@ pub fn build_compare(planned: &Planned, accounts: &[Account]) -> Compare {
         counts: Counts {
             same,
             different,
-            by_kind: drift_of(planned).by_kind,
         },
     }
 }

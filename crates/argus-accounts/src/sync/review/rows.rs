@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use super::diff::{Home, Look, chat_diff, folder_diff};
+use super::pending::{by_kind, pending_count};
 use super::records::Records;
 use super::{Cell, Counts, Review, Row, home_index};
 use crate::sync::compare::{self, build_compare};
-use crate::sync::drift::drift_of;
 use crate::sync::job::{Planned, millis};
 use crate::types::Account;
 
@@ -74,11 +74,24 @@ pub fn build_review(planned: &Planned, accounts: &[Account]) -> Review {
         accounts: compare.accounts,
         counts: Counts {
             chats,
-            differences: rows.iter().filter(|r| r.diff.is_some()).count(),
-            by_kind: drift_of(planned).by_kind,
+            differences: pending_count(&rows),
+            by_kind: by_kind(&rows),
         },
         rows,
     }
+}
+
+/// The compare of the same scan with the totals of the review: the rows that differ are the
+/// pending ones, so the compare, the review and the drift doc agree.
+#[must_use]
+pub fn build_counted_compare(planned: &Planned, accounts: &[Account]) -> compare::Compare {
+    let mut counted = build_compare(planned, accounts);
+    let different = build_review(planned, accounts).counts.differences;
+    counted.counts = compare::Counts {
+        same: counted.rows.len() - different,
+        different,
+    };
+    counted
 }
 
 fn cells(look: &Look, row: &compare::Row) -> BTreeMap<String, Cell> {

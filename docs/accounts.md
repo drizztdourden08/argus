@@ -121,10 +121,15 @@ Each run is Scan, Compare, Plan, Back up, Apply, Verify. The merge rules:
 
 An apply refuses while the app holds the lock of its Local Storage, and refuses a chat file that
 changed after the plan was made. While the app runs, Argus only scans: the `drift` doc counts the
-differences by kind every 10 minutes and after a poll. It counts only the home scope of each
-account, as the compare does, and so does the drift a dry run writes (the run summary keeps the
-full count in `drift` and the home count in `homeDrift`); the cross scopes the old tool made are kept equal by the merge but
-are no drift. After a switch it is the merge count, so the account Claude left shows what the next
+differences by kind every 10 minutes and after a poll. A difference is a review row the next sync
+would change (its default is not `skip`): a chat to copy or bring up to date, an archive, a
+folder move, a thread link or a folder to create. A chat with no transcript, two copies that
+conflict and an empty folder are listed in the review but are no difference. The `drift` doc, the
+review `counts.differences` (the chip), the compare `counts.different` and the filter
+"Differences" all count these rows, so they agree; `byKind` splits the same rows and adds up to
+the total. The count covers the home scope of each account, and so does the drift a dry run
+writes (the run summary keeps the plan's step count of every scope in `drift` and the home count
+in `homeDrift`); the cross scopes the old tool made are kept equal by the merge but are no drift. After a switch it is the merge count, so the account Claude left shows what the next
 copy onto it will carry. A dry run (`POST /api/accounts/sync` with
 `dryRun` true, the default) gives the plan only. Each step is a doc in `SyncSteps` and the `run`
 doc shows the phase, so the tab follows the run live.

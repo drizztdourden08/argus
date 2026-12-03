@@ -5,7 +5,7 @@ import type { ReviewFilter } from '../review.type';
 const archivedAnywhere = (row: ReviewRow): boolean => Object.values(row.cells).some((cell) => cell?.present === true && cell.archived === true);
 
 const matches = (row: ReviewRow, filter: ReviewFilter): boolean => {
-  if (filter === 'differences') return row.diff !== null;
+  if (filter === 'differences') return row.diff !== null && row.diff.default !== 'skip';
   return row.kind === 'chat' && archivedAnywhere(row);
 };
 

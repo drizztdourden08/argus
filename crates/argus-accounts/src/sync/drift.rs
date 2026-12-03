@@ -9,7 +9,7 @@ use super::onto::Route;
 use super::steps::StepKind;
 use crate::catalog::plan::Change;
 use crate::sidebar::FolderStep;
-use crate::types::{Account, Scope};
+use crate::types::Scope;
 
 /// Changes a sync would make, by kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -49,37 +49,7 @@ impl Drift {
 /// Counts what the plan would change.
 #[must_use]
 pub fn drift_of(planned: &Planned) -> Drift {
-    count(planned, &planned.kinds, &|_| true)
-}
-
-/// Counts what the plan would change on the home scopes of the accounts, the ones the owner sees
-/// and the compare shows. The old tool's cross scopes are left out: the merge still keeps them
-/// equal, but no account shows them, so their changes are no drift between the accounts. With no
-/// home scope known it counts every change.
-#[must_use]
-pub fn drift_at_home(planned: &Planned, accounts: &[Account]) -> Drift {
-    let homes: Vec<String> = accounts.iter().filter_map(home_name).collect();
-    if homes.is_empty() {
-        return drift_of(planned);
-    }
-    let home = |scope: &str| homes.iter().any(|h| h == scope);
-    let kinds: Vec<StepKind> = planned
-        .kinds
-        .iter()
-        .zip(&planned.catalog.changes)
-        .filter(|(_, change)| home(&change.scope.name()))
-        .map(|(kind, _)| *kind)
-        .collect();
-    count(planned, &kinds, &home)
-}
-
-/// The name of an account's home scope, once Desktop ran on it.
-fn home_name(account: &Account) -> Option<String> {
-    let scope = Scope {
-        account: account.desktop_account.clone()?,
-        org: account.desktop_org.clone()?,
-    };
-    Some(scope.name())
+    count(planned, &planned.kinds)
 }
 
 /// Counts what a one-way plan would change, leaving out the update of a chat whose target
@@ -95,7 +65,7 @@ pub fn drift_left(planned: &Planned, route: &Route) -> Drift {
         })
         .map(|(kind, _)| *kind)
         .collect();
-    count(planned, &kinds, &|_| true)
+    count(planned, &kinds)
 }
 
 fn is_ahead(scan: &Scan, route: &Route, change: &Change) -> bool {
@@ -113,8 +83,8 @@ fn is_ahead(scan: &Scan, route: &Route, change: &Change) -> bool {
     }
 }
 
-/// Counts the chat steps in `kinds` and the folder steps of the scopes `keep` names.
-fn count(planned: &Planned, kinds: &[StepKind], keep: &dyn Fn(&str) -> bool) -> Drift {
+/// Counts the chat steps in `kinds` and every folder step.
+fn count(planned: &Planned, kinds: &[StepKind]) -> Drift {
     let mut by = ByKind::default();
     for kind in kinds {
         match kind {
@@ -124,7 +94,7 @@ fn count(planned: &Planned, kinds: &[StepKind], keep: &dyn Fn(&str) -> bool) -> 
             _ => {}
         }
     }
-    for step in planned.folders.steps.iter().filter(|s| keep(s.scope())) {
+    for step in &planned.folders.steps {
         match step {
             FolderStep::CreateFolder { .. }
             | FolderStep::RenameFolder { .. }
@@ -151,7 +121,6 @@ mod tests {
 
     use super::*;
     use crate::catalog::plan::{ChangeKind, Plan};
-    use crate::fixtures::account_in;
     use crate::sidebar::{FolderPlan, SidebarKeys};
     use crate::sync::job::{Chat, ScopeScan};
 
@@ -240,41 +209,5 @@ mod tests {
     fn an_update_of_a_chat_behind_on_the_target_is_drift() {
         let (planned, route) = planned(20, 10);
         assert_eq!(drift_left(&planned, &route).total, 1);
-    }
-
-    #[test]
-    fn the_home_drift_leaves_out_a_cross_scope_no_account_shows() {
-        let (mut planned, route) = planned(20, 10);
-        let mut cross = planned.catalog.changes[0].clone();
-        cross.scope = scope("x");
-        planned.catalog.changes.push(cross);
-        planned.kinds.push(StepKind::CopySession);
-        planned.folders.steps.push(FolderStep::ReorderFolder {
-            scope: scope("x").name(),
-            name: "Work".to_owned(),
-        });
-        let homes = [
-            account_in(
-                "a",
-                "A",
-                Some(route.source.account.clone()),
-                Some("org".to_owned()),
-            ),
-            account_in(
-                "b",
-                "B",
-                Some(route.target.account.clone()),
-                Some("org".to_owned()),
-            ),
-        ];
-        let home = drift_at_home(&planned, &homes);
-        assert_eq!(home.total, 1);
-        assert_eq!(home.by_kind.membership, 0);
-        assert_eq!(drift_of(&planned).total, 3);
-        assert_eq!(
-            drift_at_home(&planned, &[]).total,
-            3,
-            "no home known: every change"
-        );
     }
 }
