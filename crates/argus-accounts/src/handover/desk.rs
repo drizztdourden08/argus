@@ -693,7 +693,10 @@ mod tests {
         assert_eq!(added.cycle.phase, CyclePhase::Asked);
         assert_eq!(added.cycle.leads[1].state, HandoverState::Asked);
         let last = world.wakes.lock().unwrap().last().cloned();
-        assert_eq!(last, Some(("brock".into(), WakeKind::Request, "H-2".into())));
+        assert_eq!(
+            last,
+            Some(("brock".into(), WakeKind::Request, "H-2".into()))
+        );
         assert_eq!(desk.late_leads().len(), 0);
     }
 }

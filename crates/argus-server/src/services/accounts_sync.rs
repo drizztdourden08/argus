@@ -14,8 +14,8 @@ use argus_accounts::sync::Route;
 use argus_accounts::sync::backup::{self, UndoReport};
 use argus_accounts::sync::stamp::inputs_stamp;
 use argus_accounts::sync::{
-    Compare, Drift, Env, Mode, Progress, Summary, build_compare, chat_counts, drift_left, drift_of,
-    lock_running, run, run_onto, scan_and_plan, scan_and_plan_onto,
+    Compare, Drift, Env, Mode, Progress, Summary, build_compare, chat_counts, drift_at_home,
+    drift_left, lock_running, run, run_onto, scan_and_plan, scan_and_plan_onto,
 };
 use argus_accounts::types::{Account, Scope};
 use argus_core::Coll;
@@ -354,8 +354,9 @@ impl AccountsService {
     fn scan_drift_unturned(&self) {
         let stamp = self.drift_inputs();
         let accounts = self.config().accounts;
-        let scanned = self
-            .with_env(|env| scan_and_plan(env).map(|p| (drift_of(&p), chat_counts(&p, &accounts))));
+        let scanned = self.with_env(|env| {
+            scan_and_plan(env).map(|p| (drift_at_home(&p, &accounts), chat_counts(&p, &accounts)))
+        });
         match scanned {
             Ok(Ok((drift, counts))) => {
                 if let Some(stamp) = stamp {
