@@ -144,7 +144,7 @@ impl Truth {
         self.hub.state.spawn(async move {
             tokio::time::sleep(IMPORT_RETRY).await;
             drop(tokio::task::spawn_blocking(move || {
-                me.take_in(&key, left - 1)
+                me.take_in(&key, left - 1);
             }));
         });
     }

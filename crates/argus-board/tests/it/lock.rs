@@ -223,7 +223,7 @@ fn a_mutation_that_changes_nothing_writes_nothing() {
 #[test]
 fn a_server_mark_is_stale_only_when_its_server_is_gone() {
     let ours = format!("argus-server {} 2000", std::process::id());
-    let mut other = std::process::Command::new(if cfg!(windows) { "cmd" } else { "cat" })
+    let mut other = argus_core::process::hidden_command(if cfg!(windows) { "cmd" } else { "cat" })
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .spawn()
