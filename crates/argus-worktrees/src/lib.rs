@@ -93,7 +93,7 @@ pub use doc::{Derived, LeftoverDoc, Meta, RuleSummary, Status, WorktreeDoc};
 pub use error::{ErrorCode, Result, WtError};
 pub use exec::GitOutput;
 pub use fact::Fact;
-pub use fs::{Fs, RealFs};
+pub use fs::{Entry, Fs, RealFs, Stat};
 pub use gh::{GhRunner, SystemGh};
 pub use git::{Git, GitExec, REMOVE_TIMEOUT, SystemExec};
 pub use guard::{assert_read_only, assert_write_ok};

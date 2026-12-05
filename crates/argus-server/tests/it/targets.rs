@@ -11,7 +11,13 @@ use argus_testkit::{TestOptions, TestServer};
 use filetime::{FileTime, set_file_mtime};
 use serde_json::json;
 
-const WATCHED: [&str; 5] = ["", "debug", "debug/deps", "debug/.fingerprint", "debug/incremental"];
+const WATCHED: [&str; 5] = [
+    "",
+    "debug",
+    "debug/deps",
+    "debug/.fingerprint",
+    "debug/incremental",
+];
 
 fn cargo_project(dir: &Path, name: &str, idle: bool) -> String {
     let root = dir.join(name);
@@ -22,10 +28,8 @@ fn cargo_project(dir: &Path, name: &str, idle: bool) -> String {
     fs::write(root.join("target/CACHEDIR.TAG"), "sig").expect("tag");
     fs::write(root.join("target/debug/deps/a.rlib"), vec![0u8; 64]).expect("file");
     if idle {
-        let ten_days_ago = FileTime::from_unix_time(
-            FileTime::now().unix_seconds() - 10 * 86_400,
-            0,
-        );
+        let ten_days_ago =
+            FileTime::from_unix_time(FileTime::now().unix_seconds() - 10 * 86_400, 0);
         for watched in WATCHED {
             set_file_mtime(root.join("target").join(watched), ten_days_ago).expect("mtime");
         }
@@ -88,7 +92,11 @@ async fn a_prune_removes_the_idle_target_and_keeps_the_fresh_one() {
     assert_eq!(done.status, 200, "{}", done.text());
     assert_eq!(done.json()["freedBytes"], 67);
     assert!(!Path::new(&c.idle).join("target").exists());
-    assert!(Path::new(&c.fresh).join("target/debug/deps/a.rlib").exists());
+    assert!(
+        Path::new(&c.fresh)
+            .join("target/debug/deps/a.rlib")
+            .exists()
+    );
     let lines = c.t.get("/api/activity?kind=cargo-targets").await.json();
     assert_eq!(lines["activity"].as_array().map(Vec::len), Some(1));
     let body = c.t.get("/api/targets").await.json();

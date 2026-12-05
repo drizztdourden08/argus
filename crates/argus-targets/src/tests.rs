@@ -13,7 +13,13 @@ use filetime::{FileTime, set_file_mtime};
 use crate::{Action, Options, inspect, prune};
 
 const DAY_SECS: i64 = 86_400;
-const WATCHED: [&str; 5] = ["", "debug", "debug/deps", "debug/.fingerprint", "debug/incremental"];
+const WATCHED: [&str; 5] = [
+    "",
+    "debug",
+    "debug/deps",
+    "debug/.fingerprint",
+    "debug/incremental",
+];
 
 fn opts(max_bytes: u64) -> Options {
     Options {
@@ -119,7 +125,12 @@ fn a_folder_without_cargo_toml_or_without_the_tag_is_left_alone() {
     fs::remove_file(target_of(&no_tag).join("CACHEDIR.TAG")).expect("remove");
     age_by_days(&no_manifest, 10);
     age_by_days(&no_tag, 10);
-    let out = prune(&RealFs, &[no_manifest.clone(), no_tag.clone()], &opts(1), now_ms());
+    let out = prune(
+        &RealFs,
+        &[no_manifest.clone(), no_tag.clone()],
+        &opts(1),
+        now_ms(),
+    );
     assert!(out.done.is_empty());
     assert!(target_of(&no_manifest).exists());
     assert!(target_of(&no_tag).exists());
@@ -175,7 +186,12 @@ fn a_target_that_is_a_link_is_never_touched() {
     let dir = tempfile::tempdir().expect("temp dir");
     let place = cargo_place(dir.path(), "linked", 5, 5);
     age_by_days(&place, 10);
-    let out = prune(&LinkAt("linked/target"), &[place.clone()], &opts(1), now_ms());
+    let out = prune(
+        &LinkAt("linked/target"),
+        &[place.clone()],
+        &opts(1),
+        now_ms(),
+    );
     assert!(out.done.is_empty());
     assert!(target_of(&place).join("debug/deps/a.rlib").exists());
 }
@@ -185,7 +201,12 @@ fn an_incremental_folder_that_is_a_link_is_not_followed() {
     let dir = tempfile::tempdir().expect("temp dir");
     let place = cargo_place(dir.path(), "inc-link", 80, 80);
     age_by_days(&place, 1);
-    let out = prune(&LinkAt("debug/incremental"), &[place.clone()], &opts(100), now_ms());
+    let out = prune(
+        &LinkAt("debug/incremental"),
+        &[place.clone()],
+        &opts(100),
+        now_ms(),
+    );
     assert_eq!(out.done[0].action, Action::Keep);
     assert!(target_of(&place).join("debug/incremental/b").exists());
 }
