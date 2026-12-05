@@ -135,6 +135,7 @@ impl TestServer {
         opts.accounts.enabled = false;
         opts.worktrees.timers = false;
         opts.cache.enabled = false;
+        opts.targets.enabled = false;
         opts.records.consumers = argus_server::ConsumerSource::Off;
         opts.run_service.stale_timer = false;
         let wake_clock = (o.wakes == Wakes::Manual).then(|| ManualClock::at(now_ms()));

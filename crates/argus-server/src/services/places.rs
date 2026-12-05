@@ -52,7 +52,7 @@ fn worktree_places(svc: &Services) -> Vec<Place> {
 }
 
 /// The known places, a folder once: a project first, then its worktrees.
-pub(super) fn known(svc: &Services) -> Vec<Place> {
+pub(crate) fn known(svc: &Services) -> Vec<Place> {
     let mut seen = HashSet::new();
     project_places(svc)
         .into_iter()
@@ -62,7 +62,7 @@ pub(super) fn known(svc: &Services) -> Vec<Place> {
 }
 
 /// Has the scanner looked at every project since the start? Without a scanner there is nothing to wait for.
-pub(super) fn worktrees_known(svc: &Services) -> bool {
+pub(crate) fn worktrees_known(svc: &Services) -> bool {
     svc.worktrees.as_ref().is_none_or(|service| {
         service
             .deps

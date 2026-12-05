@@ -12,10 +12,10 @@ use argus_core::ErrorCode;
 use argus_core::clock::now_ms;
 use argus_store::{ActivityLevel, NewActivity};
 
+use crate::services::places;
 use crate::{ServeOptions, Services};
 
 mod config;
-mod places;
 mod timer;
 
 const KIND: &str = "build-cache";

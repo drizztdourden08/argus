@@ -31,5 +31,7 @@ pub use cache::{BuildCache, PruneError};
 pub use entry::{Entry, Kind};
 pub use outcome::{Deleted, Outcome};
 pub use places::{Place, PlaceKind, User};
+pub use remove::{RemoveError, delete_tree, inside};
 pub use report::{Report, Row, Totals};
 pub use root::{ENV_DIR, cache_root, default_root};
+pub use scan::tree_size;

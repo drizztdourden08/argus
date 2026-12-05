@@ -1,0 +1,23 @@
+[package]
+name = "argus-targets"
+description = "Argus cargo target crate: finds the target folders of the known places and prunes the idle and oversized ones."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+argus-cache = { path = "../argus-cache" }
+argus-core = { path = "../argus-core" }
+argus-worktrees = { path = "../argus-worktrees" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+filetime = "0.2"
+tempfile = "3"
+
+[lints]
+workspace = true

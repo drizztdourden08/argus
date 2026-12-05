@@ -347,6 +347,7 @@ dependencies = [
  "argus-records",
  "argus-store",
  "argus-sync",
+ "argus-targets",
  "argus-testkit",
  "argus-wake",
  "argus-worktrees",
@@ -399,6 +400,18 @@ dependencies = [
  "sha1",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "argus-targets"
+version = "0.2.0"
+dependencies = [
+ "argus-cache",
+ "argus-core",
+ "argus-worktrees",
+ "filetime",
+ "serde",
+ "tempfile",
 ]
 
 [[package]]

@@ -26,6 +26,7 @@ argus-procs = { path = "../argus-procs" }
 argus-records = { path = "../argus-records" }
 argus-store = { path = "../argus-store" }
 argus-sync = { path = "../argus-sync" }
+argus-targets = { path = "../argus-targets" }
 argus-wake = { path = "../argus-wake" }
 argus-worktrees = { path = "../argus-worktrees" }
 async-trait = "0.1"

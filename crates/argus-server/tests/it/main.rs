@@ -87,6 +87,7 @@ mod shadow;
 mod shadow_server;
 mod sse_buffer;
 mod stalls;
+mod targets;
 mod trail;
 mod wake;
 mod wake_faults;

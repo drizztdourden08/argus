@@ -61,6 +61,7 @@ pub(crate) mod deltas;
 pub(crate) mod deps;
 pub(crate) mod notify;
 pub(crate) mod overlord;
+pub(crate) mod places;
 pub(crate) mod procs;
 pub(crate) mod records;
 pub(crate) mod reminders;
@@ -69,6 +70,7 @@ pub(crate) mod side_feed;
 pub(crate) mod stale;
 pub(crate) mod stalls;
 pub(crate) mod sync;
+pub(crate) mod targets;
 pub(crate) mod tasks;
 pub(crate) mod truth;
 pub(crate) mod wake;
@@ -85,6 +87,7 @@ pub use notify::NotifyOptions;
 pub use procs::ProcsOptions;
 pub use records::{ConsumerSource, ConsumerStatus, Consumers, NodeStatus, Records, RecordsOptions};
 pub use runs::RunsOptions;
+pub use targets::{TargetOptions, TargetService};
 pub use wake::WakeOptions;
 pub use wake_hook::{WakeHook, WakeRequest};
 pub use worktrees::WorktreesOptions;
@@ -134,6 +137,8 @@ pub struct Services {
     pub worktrees: Option<Arc<WorktreeService>>,
     /// The build cache of Brock and Tessera, when on.
     pub cache: Option<Arc<CacheService>>,
+    /// The cargo target prune, when on.
+    pub targets: Option<Arc<TargetService>>,
     /// The release store, the check runs and the local package registry, when on.
     pub records: Option<Arc<Records>>,
     /// The notifications to the owner, when on.

@@ -39,7 +39,7 @@ use crate::sse::Fanout;
 use crate::web::WebAssets;
 use crate::{
     AccountsOptions, AgentsOptions, CacheOptions, NotifyOptions, ProcsOptions, RecordsOptions,
-    Router, RunsOptions, Services, WakeOptions, WorktreesOptions, routes,
+    Router, RunsOptions, Services, TargetOptions, WakeOptions, WorktreesOptions, routes,
 };
 use crate::{preview, shadow};
 
@@ -81,6 +81,8 @@ pub struct ServeOptions {
     pub worktrees: WorktreesOptions,
     /// The build cache prune.
     pub cache: CacheOptions,
+    /// The cargo target prune.
+    pub targets: TargetOptions,
     /// The release store, check runs and local package registry.
     pub records: RecordsOptions,
     /// The wake service (it needs the sync service).
@@ -116,6 +118,7 @@ impl ServeOptions {
             run_service: RunsOptions::default(),
             worktrees: WorktreesOptions::default(),
             cache: CacheOptions::default(),
+            targets: TargetOptions::default(),
             records: RecordsOptions::default(),
             wake: WakeOptions::default(),
             agents: AgentsOptions::default(),
@@ -289,6 +292,7 @@ fn assemble(core: Core, opts: &ServeOptions) -> Result<Services, ServeError> {
         accounts: None,
         worktrees: None,
         cache: None,
+        targets: None,
         records: None,
         notify: None,
         notifier: None,

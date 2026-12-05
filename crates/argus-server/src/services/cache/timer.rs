@@ -3,8 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{config, places, prune};
+use super::{config, prune};
 use crate::Services;
+use crate::services::places;
 
 const TASK: &str = "cache";
 const DAY: Duration = Duration::from_secs(24 * 3600);

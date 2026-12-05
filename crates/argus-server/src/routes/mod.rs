@@ -53,6 +53,7 @@ pub mod records;
 pub mod runs;
 pub mod stalls;
 mod stored_image;
+pub mod targets;
 pub mod trail;
 pub mod trails;
 pub mod wake;
@@ -94,6 +95,7 @@ pub fn register_all(router: &mut Router) {
     notify::register(router);
     worktrees::register(router);
     cache::register(router);
+    targets::register(router);
     records::register(router);
     prs::register(router);
     check_runs::register(router);

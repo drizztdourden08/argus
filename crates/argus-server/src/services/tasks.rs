@@ -19,6 +19,8 @@ pub(crate) enum Timer {
     Wake,
     /// The build cache prune.
     Cache,
+    /// The cargo target prune.
+    Targets,
     /// The sweep of the open dependencies.
     Deps,
     /// The usage poll of the Claude accounts.
@@ -38,6 +40,7 @@ impl Tasks {
             (Timer::Worktrees, opts.worktrees.timers),
             (Timer::Wake, opts.wake.timer),
             (Timer::Cache, opts.cache.timers),
+            (Timer::Targets, opts.targets.timers),
             (Timer::Deps, opts.wake.timer),
             (Timer::Accounts, opts.accounts.timer),
         ];
