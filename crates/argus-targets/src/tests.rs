@@ -63,7 +63,12 @@ fn an_idle_target_is_removed_whole() {
     let dir = tempfile::tempdir().expect("temp dir");
     let place = cargo_place(dir.path(), "idle", 50, 50);
     age_by_days(&place, 10);
-    let out = prune(&RealFs, &[place.clone()], &opts(1 << 30), now_ms());
+    let out = prune(
+        &RealFs,
+        std::slice::from_ref(&place),
+        &opts(1 << 30),
+        now_ms(),
+    );
     assert_eq!(out.done.len(), 1);
     assert_eq!(out.done[0].action, Action::RemoveWhole);
     assert_eq!(out.freed_bytes, 103);
@@ -75,7 +80,7 @@ fn an_idle_target_is_removed_whole() {
 fn a_target_changed_a_minute_ago_is_busy_and_untouched() {
     let dir = tempfile::tempdir().expect("temp dir");
     let place = cargo_place(dir.path(), "busy", 50, 50);
-    let out = prune(&RealFs, &[place.clone()], &opts(1), now_ms());
+    let out = prune(&RealFs, std::slice::from_ref(&place), &opts(1), now_ms());
     assert_eq!(out.done[0].action, Action::Busy);
     assert_eq!(out.freed_bytes, 0);
     assert!(out.is_quiet());
@@ -87,7 +92,7 @@ fn a_target_over_the_cap_loses_its_incremental_folders_first() {
     let dir = tempfile::tempdir().expect("temp dir");
     let place = cargo_place(dir.path(), "big", 80, 80);
     age_by_days(&place, 1);
-    let out = prune(&RealFs, &[place.clone()], &opts(100), now_ms());
+    let out = prune(&RealFs, std::slice::from_ref(&place), &opts(100), now_ms());
     assert_eq!(out.done[0].action, Action::TrimIncremental);
     assert_eq!(out.freed_bytes, 80);
     assert!(!target_of(&place).join("debug/incremental").exists());
@@ -99,7 +104,7 @@ fn a_target_still_over_the_cap_after_the_trim_is_removed_whole() {
     let dir = tempfile::tempdir().expect("temp dir");
     let place = cargo_place(dir.path(), "huge", 150, 80);
     age_by_days(&place, 1);
-    let out = prune(&RealFs, &[place.clone()], &opts(100), now_ms());
+    let out = prune(&RealFs, std::slice::from_ref(&place), &opts(100), now_ms());
     assert_eq!(out.done[0].action, Action::RemoveWhole);
     assert!(!target_of(&place).exists());
 }
@@ -109,7 +114,12 @@ fn a_settled_target_under_the_cap_is_kept() {
     let dir = tempfile::tempdir().expect("temp dir");
     let place = cargo_place(dir.path(), "small", 10, 10);
     age_by_days(&place, 1);
-    let out = prune(&RealFs, &[place.clone()], &opts(1 << 30), now_ms());
+    let out = prune(
+        &RealFs,
+        std::slice::from_ref(&place),
+        &opts(1 << 30),
+        now_ms(),
+    );
     assert_eq!(out.done[0].action, Action::Keep);
     assert!(out.is_quiet());
     let info = inspect(&RealFs, &place, &opts(5), now_ms()).expect("info");
@@ -131,7 +141,7 @@ fn a_folder_without_cargo_toml_or_without_the_tag_is_left_alone() {
         &opts(1),
         now_ms(),
     );
-    assert!(out.done.is_empty());
+    assert_eq!(out.done.len(), 0);
     assert!(target_of(&no_manifest).exists());
     assert!(target_of(&no_tag).exists());
 }
@@ -188,11 +198,11 @@ fn a_target_that_is_a_link_is_never_touched() {
     age_by_days(&place, 10);
     let out = prune(
         &LinkAt("linked/target"),
-        &[place.clone()],
+        std::slice::from_ref(&place),
         &opts(1),
         now_ms(),
     );
-    assert!(out.done.is_empty());
+    assert_eq!(out.done.len(), 0);
     assert!(target_of(&place).join("debug/deps/a.rlib").exists());
 }
 
@@ -203,7 +213,7 @@ fn an_incremental_folder_that_is_a_link_is_not_followed() {
     age_by_days(&place, 1);
     let out = prune(
         &LinkAt("debug/incremental"),
-        &[place.clone()],
+        std::slice::from_ref(&place),
         &opts(100),
         now_ms(),
     );
