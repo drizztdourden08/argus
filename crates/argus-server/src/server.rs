@@ -268,8 +268,6 @@ fn assemble(core: Core, opts: &ServeOptions) -> Result<Services, ServeError> {
     let instance = random_hex(8);
     db.kv_set("instance", &instance)?;
     let fanout = Arc::new(Fanout::default());
-    let links = fanout.link(&bus);
-    let approvals = approval_gate(&db);
     Ok(Services {
         config,
         env_port: opts.port,
@@ -277,6 +275,8 @@ fn assemble(core: Core, opts: &ServeOptions) -> Result<Services, ServeError> {
         remote: Arc::new(Switch::new(&paths.coord_home)),
         paths,
         activity: activity::build(&db, &log),
+        overlord_approvals: approval_gate(&db),
+        links: Mutex::new(fanout.link(&bus)),
         db,
         bus,
         log,
@@ -316,8 +316,6 @@ fn assemble(core: Core, opts: &ServeOptions) -> Result<Services, ServeError> {
         names: OnceLock::new(),
         localhost_door: OnceLock::new(),
         overlord: crate::services::overlord::running::Running::default(),
-        overlord_approvals: approvals,
-        links: Mutex::new(links),
     })
 }
 
