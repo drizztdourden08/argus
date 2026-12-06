@@ -31,10 +31,13 @@ fn check_line(accounts: &Value, leaving: Option<&str>) -> Result<String, String>
     let list = accounts["accounts"]
         .as_array()
         .map_or(&[][..], Vec::as_slice);
+    let key = accounts["next"]["from"]
+        .as_str()
+        .ok_or("not ok: Argus knows no active account.")?;
     let active = list
         .iter()
-        .find(|a| a["active"].as_bool().unwrap_or(false))
-        .ok_or("not ok: no account is marked active.")?;
+        .find(|a| a["key"].as_str() == Some(key))
+        .ok_or("not ok: the active account is not a known account.")?;
     let label = active["label"]
         .as_str()
         .or(active["key"].as_str())
@@ -145,9 +148,9 @@ mod tests {
 
     fn accounts() -> Value {
         json!({"accounts": [
-            {"key": "hotmail", "label": "Hotmail", "active": false},
-            {"key": "work", "label": "Work", "active": true}
-        ]})
+            {"key": "hotmail", "label": "Hotmail"},
+            {"key": "work", "label": "Work"}
+        ], "next": {"from": "work"}})
     }
 
     fn args(words: &[&str]) -> Vec<String> {
