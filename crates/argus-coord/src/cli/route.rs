@@ -35,7 +35,7 @@ pub type Handler = fn(&mut Call<'_>) -> Outcome;
 pub type Entry = (&'static str, Handler);
 
 /// Every verb and alias, with the module that serves it.
-const VERBS: [(&str, &str); 44] = [
+const VERBS: [(&str, &str); 45] = [
     ("hook", "hook"),
     ("dashboard", "dashboard"),
     ("thread", "thread"),
