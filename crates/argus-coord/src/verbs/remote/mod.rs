@@ -12,6 +12,7 @@ pub mod ping;
 pub mod portfolio;
 pub mod pr;
 pub mod proc;
+pub mod resume;
 pub mod run;
 pub mod stall;
 mod support;

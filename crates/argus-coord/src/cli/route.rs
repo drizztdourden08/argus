@@ -80,10 +80,11 @@ const VERBS: [(&str, &str); 44] = [
     ("dep", "dep"),
     ("demo", "demo"),
     ("handover", "handover"),
+    ("resume", "resume"),
 ];
 
 /// These modules work outside any project and find their own caller when they need one.
-const NO_PROJECT: [&str; 12] = [
+const NO_PROJECT: [&str; 13] = [
     "hook",
     "demo",
     "portfolio",
@@ -95,6 +96,7 @@ const NO_PROJECT: [&str; 12] = [
     "activity",
     "remote",
     "stall",
+    "resume",
     "types",
 ];
 

@@ -48,4 +48,5 @@ pub const PORTED: &[Entry] = &[
     ("portfolio", remote::portfolio::handle),
     ("dashboard", remote::dashboard::handle),
     ("handover", remote::handover::handle),
+    ("resume", remote::resume::handle),
 ];

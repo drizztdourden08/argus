@@ -25,7 +25,7 @@ const SESSIONS: &str = "claude-code-sessions";
 pub const TASK_CWD: &str = "X:\\ai-config";
 /// How long after the first message the task checks the wake listeners.
 const CHECK_MINUTES: u32 = 3;
-const COORD: &str = "node X:/ai-config/shared/tools/coord/coord.mjs";
+const COORD: &str = "coord";
 
 /// One lead to wake after the switch.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,23 +88,25 @@ pub fn build_prompt(leads: &[ResumeLead], port: u16) -> String {
 Claude was just restarted on another account and these project leads must carry on from their \
 handover. Do exactly this and nothing more. Never kill a process, never push, commit nothing.\n\
 \n\
-1. Check http://127.0.0.1:{port}/api/health answers. Check GET http://127.0.0.1:{port}/api/accounts \
-shows an account marked active that is not the account being left (GET /api/accounts/cycle names \
-it). If Argus does not answer or the wrong account is active, toast the owner (step 5) saying so \
-and stop.\n\
-2. Load mcp__ccd_session_mgmt__send_message with ToolSearch. For each lead below, send its session \
-the resume text.\n\
+Use ONLY the Bash tool for shell commands, and in it ONLY `coord ...` commands. Never use \
+PowerShell, curl, curl.exe, Invoke-RestMethod or node: they need the owner's permission and \
+`coord` does not. The one other tool you use is mcp__ccd_session_mgmt__send_message (load it with \
+ToolSearch) to message the leads.\n\
+\n\
+1. Run `coord resume check`. It prints one line and exits 0 when Argus answers and an account \
+other than the one being left is active. If it exits non-zero, toast the owner (step 5) with its \
+line and stop.\n\
+2. For each lead below, send its session the resume text with \
+mcp__ccd_session_mgmt__send_message.\n\
 {list}\n\
-Resume text (put the lead's own board and thread in the tab address):\n\
+Resume text (put the lead's own board and thread in the tab address, which is on port {port}):\n\
 {text}\n\
 \n\
-3. After {CHECK_MINUTES} minutes check each board's wake listener with GET \
-http://127.0.0.1:{port}/api/p/<board>/wakes/listeners and message again any lead that did not \
-start.\n\
-4. Report each lead to Argus with POST http://127.0.0.1:{port}/api/accounts/handover and the JSON \
-body {{\"action\":\"resumed\",\"board\":\"<board>\",\"thread\":\"<thread>\"}} for a lead that \
-started, or \"not_resumed\" for one that did not start after the second message (curl.exe or \
-Invoke-RestMethod, Content-Type application/json).\n\
+3. After {CHECK_MINUTES} minutes run `coord resume listeners <board> <thread>` for each lead. It \
+exits non-zero when the lead has no live wake listener: message that lead again.\n\
+4. Report each lead to Argus with `coord resume report <board> <thread> resumed` for a lead that \
+started, or `coord resume report <board> <thread> not_resumed` for one that did not start after \
+the second message.\n\
 5. Toast the owner once, saying which leads resumed and which did not: {COORD} ping \"<text>\" \
 --title \"Argus\" --level ping --project portfolio --as lead\n\
 Then finish with a one line report."
@@ -327,12 +329,17 @@ mod tests {
     #[test]
     fn the_prompt_names_every_lead_and_the_port_and_has_no_dashes() {
         let prompt = build_prompt(&[lead("rotp", Some("h.md")), lead("brock", None)], 47615);
-        assert!(prompt.contains("http://127.0.0.1:47615/api/health"));
+        assert!(prompt.contains("http://127.0.0.1:47615/p/<board>"));
         assert!(prompt.contains("board rotp, thread lead, session local_rotp"));
         assert!(prompt.contains("handover file: h.md"));
         assert!(prompt.contains("none written, it was cut off"));
-        assert!(prompt.contains("\"action\":\"resumed\""));
-        assert!(prompt.contains("wakes/listeners"));
+        assert!(prompt.contains("`coord resume check`"));
+        assert!(prompt.contains("`coord resume listeners <board> <thread>`"));
+        assert!(prompt.contains("`coord resume report <board> <thread> resumed`"));
+        assert!(prompt.contains("coord ping \"<text>\""));
+        assert!(prompt.contains("Never use PowerShell, curl"));
+        assert!(!prompt.contains("node X:/"));
+        assert!(!prompt.contains("/api/"));
         assert!(!prompt.contains('\u{2014}') && !prompt.contains('\u{2013}'));
     }
 

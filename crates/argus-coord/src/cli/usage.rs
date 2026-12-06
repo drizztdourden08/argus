@@ -97,6 +97,9 @@ Argus (the overview of every project; its verb is "coord portfolio", used by the
 Dashboard (the local server for every board page, MCP and runs):
   coord dashboard start | stop | status | open [<key>] | logs | resync [--project k] [--hard] | mcp | install-mcp | autostart
   coord dashboard wake-stream --project <key> --thread <you|*>     (run it under the Monitor tool: one line per wake)
+  coord resume check [--leaving <account key or label>]   (after an account switch: Argus answers and the active account is not the one being left; one line, exit 1 when not ok)
+  coord resume listeners <board> [<thread>]      (a live wake listener holds the thread, default lead; exit 1 when not)
+  coord resume report <board> <thread> resumed|not_resumed      (the verdict on a lead after the switch, sent to Argus)
   coord wake due [--json]                        (threads that hold a queued wake and have no listener: board, thread, count, oldest age, local_ session id or -)
   coord wake-fault list [--all] [--json]        (wakes that failed to reach a thread; the pages show a warning on the Registered strip)
   coord wake-fault clear <project>/<thread> --note "<what was wrong and what you did>"     (the Overlord only)
