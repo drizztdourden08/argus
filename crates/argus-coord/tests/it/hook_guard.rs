@@ -196,7 +196,10 @@ fn a_board_that_is_already_open_is_not_opened_again() {
     assert!(text.contains("mcp__ccd_view__show_pane with pane \"preview\""));
     assert!(!text.contains("preview_start"), "{text}");
     let ui = context(&f, "session-start", &input(&f, UI));
-    assert!(ui.contains("tabs_context") && ui.contains("preview_start"), "{ui}");
+    assert!(
+        ui.contains("tabs_context") && ui.contains("preview_start"),
+        "{ui}"
+    );
 }
 
 #[test]
@@ -204,7 +207,12 @@ fn a_board_that_is_not_open_is_opened_in_one_tab() {
     let server = presence_dashboard(&json!([]));
     let f = served_fixture(&server);
     let text = context(&f, "session-start", &input(&f, LEAD));
-    for part in ["ONE tab only", "tabs_context", "tabs_select", "preview_start"] {
+    for part in [
+        "ONE tab only",
+        "tabs_context",
+        "tabs_select",
+        "preview_start",
+    ] {
         assert!(text.contains(part), "{part}: {text}");
     }
 }
@@ -284,7 +292,7 @@ fn the_overlord_is_told_the_shortcut_makes_two_rows_until_both_are_there() {
     };
     let text = start();
     assert!(text.contains("creates two rows, \"Argus\" (the overview of every project) and \"Overlord\" (your own board)"), "{text}");
-    assert!(text.contains("is reported to the Overlord, who resolves it with you at once"));
+    assert!(text.contains("is reported to the Overlord."));
     assert!(
         text.contains("--id \"Overlord\""),
         "labelled with the session title"
