@@ -6,7 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::common::Home;
-use crate::hook_support::{Fixture, LEAD, UI, hook_in, wire};
+use crate::hook_support::{
+    Fixture, LEAD, StandIn, UI, fixture as served_fixture, hook_in, reply, wire,
+};
 use serde_json::{Value, json};
 
 const PORT: u16 = 51234;
@@ -166,6 +168,45 @@ fn the_lead_is_told_to_open_its_board_in_the_browser_pane_and_keep_it_open() {
         assert!(text.contains(part), "{part}: {text}");
     }
     assert!(text.starts_with("You are thread \"lead\" on the Alpha coordination board (subject lead). Load the coord skill before working; keep your note current with coord thread note.\nDashboard: "));
+}
+
+fn presence_dashboard(rows: &Value) -> StandIn {
+    let body = json!({ "open": rows }).to_string();
+    StandIn::start(move |_, stream, path| {
+        let answer = if path.starts_with("/api/health") {
+            r#"{"ok":true}"#
+        } else {
+            body.as_str()
+        };
+        reply(stream, answer);
+    })
+}
+
+#[test]
+fn a_board_that_is_already_open_is_not_opened_again() {
+    let rows = json!([{ "project": "alpha", "thread": "lead", "tabs": 1, "since": "2026-12-08T10:00:00Z" }]);
+    let server = presence_dashboard(&rows);
+    let f = served_fixture(&server);
+    let text = context(&f, "session-start", &input(&f, LEAD));
+    let url = format!("http://127.0.0.1:{}/p/alpha/?thread=lead", server.port);
+    assert!(
+        text.contains(&format!("Dashboard: your board is already open in your Browser pane ({url}). Do not open it again.")),
+        "{text}"
+    );
+    assert!(text.contains("mcp__ccd_view__show_pane with pane \"preview\""));
+    assert!(!text.contains("preview_start"), "{text}");
+    let ui = context(&f, "session-start", &input(&f, UI));
+    assert!(ui.contains("tabs_context") && ui.contains("preview_start"), "{ui}");
+}
+
+#[test]
+fn a_board_that_is_not_open_is_opened_in_one_tab() {
+    let server = presence_dashboard(&json!([]));
+    let f = served_fixture(&server);
+    let text = context(&f, "session-start", &input(&f, LEAD));
+    for part in ["ONE tab only", "tabs_context", "tabs_select", "preview_start"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
 }
 
 #[test]

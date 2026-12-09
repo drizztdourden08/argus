@@ -8,6 +8,7 @@ use argus_core::page_url::page;
 use serde_json::Value;
 
 use super::ctx::Hook;
+use super::presence::board_open;
 use super::visit::Hit;
 use super::wake_line::wake_line;
 use crate::client::{pid_record, server_port};
@@ -89,9 +90,26 @@ fn pane_line(hook: &Hook<'_>, hit: &Hit, project: &str, start: bool) -> String {
     } else {
         ""
     };
+    let url = board_url(hook, project, &id);
+    let body = if board_open(hook, project, &id) {
+        open_text(&url)
+    } else {
+        closed_text(&url)
+    };
+    format!("{body}{shortcut}")
+}
+
+/// The pane line of a board that is already open: nothing to open.
+fn open_text(url: &str) -> String {
     format!(
-        "Dashboard: open your board now in this thread's built-in browser pane and keep it open for the whole session: preview_start with url {} (no sign-in; the ?thread= part is how the dashboard knows your board is open). Then call mcp__ccd_view__show_pane with pane \"preview\": that is what makes the Browser pane DISPLAY beside your chat, so the owner sees the board (an open page in a hidden pane is invisible to him). Call it again whenever the owner writes to you; it does nothing, harmlessly, while your session is not open in a window. Never close that tab; browse other pages in a new tab. A registered thread whose board is not open for 30 seconds is reported to the Overlord, who resolves it with you at once.{shortcut}",
-        board_url(hook, project, &id)
+        "Dashboard: your board is already open in your Browser pane ({url}). Do not open it again. If the pane is hidden, call mcp__ccd_view__show_pane with pane \"preview\"."
+    )
+}
+
+/// The pane line of a board that is not open or not known: open ONE tab.
+fn closed_text(url: &str) -> String {
+    format!(
+        "Dashboard: open your board now in your built-in Browser pane, in ONE tab only. First call tabs_context. If a tab is already on the board's origin, call tabs_select on it and navigate it to {url}. Only when no such tab exists, call preview_start with url {url} (no sign-in; the ?thread= part is how the dashboard knows your board is open). Then call mcp__ccd_view__show_pane with pane \"preview\" so the owner sees the board; call it again whenever the owner writes to you. Never close that tab; browse other pages in a new tab. A registered thread whose board is not open for 30 seconds is reported to the Overlord."
     )
 }
 
