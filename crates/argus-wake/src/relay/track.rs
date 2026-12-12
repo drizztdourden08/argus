@@ -18,6 +18,8 @@ pub(super) struct Attempt {
     notes: u32,
     used: Vec<ThreadKey>,
     last_note_at: i64,
+    /// The newest wake the last note was about (epoch ms).
+    noted_ms: i64,
     headless_at: Option<i64>,
     escalated_at: Option<i64>,
     notified_at: Option<i64>,
@@ -33,7 +35,7 @@ impl Attempt {
         headless: bool,
     ) -> Option<Step> {
         if let Some(at) = self.notified_at {
-            if now - at < QUIET_MS {
+            if now - at < QUIET_MS || self.told(target) {
                 return None;
             }
             *self = Self::default();
@@ -52,9 +54,15 @@ impl Attempt {
             .then(|| pick(&target.ward.key, live, &self.used))
             .flatten();
         match relay {
-            Some(via) => Some(self.note(now, via)),
+            Some(via) => Some(self.note(now, via, target.newest_ms)),
             None => self.escalate(now),
         }
+    }
+
+    /// Whether a note already went out for every wake the target holds. A target that never takes its wakes
+    /// (no listener hook in its folder) would otherwise cost two turns every hour.
+    fn told(&self, target: &RelayTarget) -> bool {
+        self.notes > 0 && target.newest_ms <= self.noted_ms
     }
 
     fn ready_at(&self, target: &RelayTarget) -> i64 {
@@ -67,9 +75,10 @@ impl Attempt {
         }
     }
 
-    fn note(&mut self, now: i64, via: ThreadKey) -> Step {
+    fn note(&mut self, now: i64, via: ThreadKey, newest_ms: i64) -> Step {
         self.notes += 1;
         self.last_note_at = now;
+        self.noted_ms = newest_ms;
         if !self.used.contains(&via) {
             self.used.push(via.clone());
         }

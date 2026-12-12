@@ -40,6 +40,8 @@ pub struct RelayTarget {
     pub ward: Ward,
     /// When its oldest queued wake was made (epoch ms).
     pub since_ms: i64,
+    /// When its newest queued wake was made (epoch ms).
+    pub newest_ms: i64,
 }
 
 /// A thread with a v2 listener: it can carry a relay note.

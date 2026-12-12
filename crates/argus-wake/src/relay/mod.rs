@@ -25,7 +25,8 @@ pub const FIRST_AFTER_MS: i64 = 30_000;
 pub const AGAIN_AFTER_MS: i64 = 120_000;
 /// A target still due this long after the last try reaches the owner.
 pub const NOTICE_AFTER_MS: i64 = 600_000;
-/// After the owner notice, nothing more for a target for this long.
+/// After the owner notice, nothing more for a target for this long. After it, a target that got a relay note is
+/// tried again only for a wake newer than that note.
 pub const QUIET_MS: i64 = 3_600_000;
 /// Relay notes sent for one target after the headless try.
 pub const MAX_NOTES: u32 = 2;

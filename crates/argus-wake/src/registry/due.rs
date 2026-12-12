@@ -25,6 +25,8 @@ pub struct DueThread {
     pub count: usize,
     /// When the oldest was made (ISO).
     pub oldest: String,
+    /// When the newest was made (ISO).
+    pub newest: String,
     /// The CLI session id the thread's last hook saw.
     pub session_id: Option<String>,
 }
@@ -71,6 +73,7 @@ impl Registry {
                     thread: id,
                     count: times.len(),
                     oldest: times.iter().min()?.clone(),
+                    newest: times.iter().max()?.clone(),
                     session_id: thread.session_id.some().map(str::to_owned),
                 })
             })

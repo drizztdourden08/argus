@@ -14,6 +14,7 @@ fn target(project: &str, thread: &str) -> RelayTarget {
             session_id: Some(format!("cli-{thread}")),
         },
         since_ms: T0,
+        newest_ms: T0,
     }
 }
 
@@ -185,6 +186,56 @@ fn the_ten_minute_notice_happens_once() {
         relay.last("a", "ui").expect("last").kind,
         AttemptKind::Notified
     );
+}
+
+/// Runs the relay for `due` through its two notes and the owner notice; returns when the notice went out.
+fn run_to_notice(relay: &mut Relay, due: &[RelayTarget], live: &[RelayLive]) -> i64 {
+    let first = T0 + FIRST_AFTER_MS;
+    assert_eq!(via_of(&relay.step(first, due, live)).len(), 1);
+    let second = first + AGAIN_AFTER_MS;
+    assert_eq!(via_of(&relay.step(second, due, live)).len(), 1);
+    let ended = second + AGAIN_AFTER_MS;
+    assert_eq!(relay.step(ended, due, live).len(), 0);
+    let notice = ended + NOTICE_AFTER_MS;
+    assert_eq!(
+        relay.step(notice, due, live),
+        [Action::Notice(due[0].ward.clone())]
+    );
+    notice
+}
+
+#[test]
+fn a_wake_that_was_relayed_is_not_relayed_again_after_the_quiet_hour() {
+    let mut relay = relay();
+    let due = [target("a", "ui")];
+    let live = [live("a", "lead", false, false)];
+    let notice = run_to_notice(&mut relay, &due, &live);
+    assert_eq!(relay.step(notice + QUIET_MS, &due, &live).len(), 0);
+    assert_eq!(relay.step(notice + 5 * QUIET_MS, &due, &live).len(), 0);
+}
+
+#[test]
+fn a_newer_wake_is_relayed_after_the_quiet_hour() {
+    let mut relay = relay();
+    let mut due = [target("a", "ui")];
+    let live = [live("a", "lead", false, false)];
+    let notice = run_to_notice(&mut relay, &due, &live);
+    due[0].newest_ms = notice + 1;
+    assert_eq!(relay.step(notice + QUIET_MS - 1, &due, &live).len(), 0);
+    let out = relay.step(notice + QUIET_MS, &due, &live);
+    assert_eq!(via_of(&out), [key("a", "lead")]);
+}
+
+#[test]
+fn a_wake_no_relay_could_carry_is_tried_again_after_the_quiet_hour() {
+    let mut relay = relay();
+    let due = [target("a", "ui")];
+    let now = T0 + FIRST_AFTER_MS;
+    assert_eq!(relay.step(now, &due, &[]).len(), 0);
+    let notice = now + NOTICE_AFTER_MS;
+    assert_eq!(relay.step(notice, &due, &[]).len(), 1);
+    let out = relay.step(notice + QUIET_MS, &due, &[live("a", "lead", false, false)]);
+    assert_eq!(via_of(&out), [key("a", "lead")]);
 }
 
 #[test]

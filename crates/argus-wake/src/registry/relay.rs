@@ -15,6 +15,7 @@ pub fn target_of(due: &DueThread) -> RelayTarget {
             session_id: due.session_id.clone(),
         },
         since_ms: parse_ms(&due.oldest).unwrap_or(0),
+        newest_ms: parse_ms(&due.newest).unwrap_or(0),
     }
 }
 

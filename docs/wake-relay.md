@@ -21,6 +21,8 @@ demand.
 5. Still due 2 minutes after a note? Argus sends one more, to a different relay when there is one.
 6. No relay, or still due after two notes: nothing more is tried.
 7. Still due 10 minutes after the last try: one owner notification, then nothing more for that target for 1 hour.
+   After that hour a target that got a note is tried again only when a newer wake was queued: the same wake is never
+   relayed in a second round. A target no relay could reach is tried again.
 8. A target is forgotten the moment it is no longer due.
 
 ## Headless resume
