@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io;
 use std::process::{Child, Command, Stdio};
 
-use argus_core::process::hidden_command;
+use argus_core::process::{hidden_command, run_dir};
 
 #[cfg(windows)]
 mod flags {
@@ -49,9 +49,11 @@ mod flags {
 }
 
 fn command(args: &[OsString], breakaway: bool, stderr: &File) -> io::Result<Command> {
-    let mut command = hidden_command(std::env::current_exe()?);
+    let exe = std::env::current_exe()?;
+    let mut command = hidden_command(&exe);
     command
         .args(args)
+        .current_dir(run_dir(&exe))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(stderr.try_clone()?);
@@ -111,4 +113,23 @@ pub fn kill_tree(pid: u32) {
     command.stdout(Stdio::null()).stderr(Stdio::null());
     flags::hidden(&mut command);
     let _ended = command.status();
+}
+
+// test-tag: critical
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_server_starts_in_the_folder_of_the_binary_not_the_callers() {
+        let dir = tempfile::tempdir().unwrap();
+        let stderr = File::create(dir.path().join("err.log")).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let command = command(&[], false, &stderr).unwrap();
+        assert_eq!(command.get_current_dir(), exe.parent());
+        assert_ne!(
+            command.get_current_dir(),
+            Some(std::env::current_dir().unwrap().as_path())
+        );
+    }
 }

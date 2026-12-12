@@ -3,6 +3,7 @@
 //! Clippy forbids `Command::new` everywhere else (see the root `clippy.toml`).
 
 use std::ffi::OsStr;
+use std::path::Path;
 use std::process::Command;
 
 /// The Windows process creation flag that keeps a console child from opening a window.
@@ -22,4 +23,11 @@ pub fn hidden_command(program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
     hide(&mut command);
     command
+}
+
+/// The folder the server and the tray run in: the one of the binary, never the caller's. A process holds
+/// its folder, so one started by a session in a worktree would keep that worktree from being removed.
+#[must_use]
+pub fn run_dir(exe: &Path) -> &Path {
+    exe.parent().unwrap_or(exe)
 }
